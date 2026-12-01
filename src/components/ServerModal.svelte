@@ -100,8 +100,15 @@
   const DROPDOWN_MIN_H = 120;
   let dropUp = $state(false);
   let listMaxH = $state(DROPDOWN_MAX_H);
+  let isMobileSheet = $state(false);
+  let mobileSearchEl: HTMLInputElement | undefined = $state();
 
   function fitDropdown() {
+    isMobileSheet = typeof window !== "undefined" && window.innerWidth < 768;
+    if (isMobileSheet) {
+      requestAnimationFrame(() => mobileSearchEl?.focus());
+      return;
+    }
     const input = modelInputEl;
     if (!input || !boxEl) return;
     const i = input.getBoundingClientRect();
@@ -110,21 +117,6 @@
     const reserve = 36; // "Showing first N of M" footer + margins/borders
     const below = b.bottom - pad - i.bottom - reserve;
     const above = i.top - (b.top + pad) - reserve;
-    if (window.innerWidth < 768) {
-      // Stacked phone layout: opening upward would cover the server list. Open downward
-      // instead — first nudge the box's scroll so there is room under the input, then size
-      // the list to it.
-      const need = DROPDOWN_MAX_H - below;
-      if (need > 0) {
-        const maxScroll = boxEl.scrollHeight - boxEl.clientHeight;
-        boxEl.scrollTop = Math.min(maxScroll, boxEl.scrollTop + need);
-      }
-      const i2 = input.getBoundingClientRect();
-      const b2 = boxEl.getBoundingClientRect();
-      dropUp = false;
-      listMaxH = Math.max(80, Math.min(DROPDOWN_MAX_H, b2.bottom - pad - i2.bottom - reserve));
-      return;
-    }
     dropUp = above > below;
     listMaxH = Math.min(
       DROPDOWN_MAX_H,
@@ -450,7 +442,7 @@
                 <i class={`fa-solid ${refreshing ? "fa-spinner fa-spin" : "fa-rotate"}`}></i>
               </button>
               {#if refreshNote}<span class="shrink-0 text-success">{refreshNote}</span>{/if}
-              {#if modelOpen && models.length > 0}
+              {#if modelOpen && models.length > 0 && !isMobileSheet}
                 <div
                   class={`absolute left-0 right-0 z-20 overflow-hidden rounded-box border border-base-300 bg-base-100 shadow-lg ${dropUp ? "bottom-full mb-1" : "top-full mt-1"}`}
                 >
@@ -527,6 +519,64 @@
       </div>
     </div>
   </div>
+  {#if modelOpen && models.length > 0 && isMobileSheet && profile}
+    <div
+      class="fixed inset-3 z-50 flex flex-col overflow-hidden rounded-2xl border border-base-300 bg-base-100 shadow-2xl"
+      data-model-combo
+      role="dialog"
+      aria-label="Select model"
+    >
+      <div class="flex shrink-0 items-center justify-between border-b border-base-300 px-3 py-2">
+        <span class="text-sm font-semibold">Select model</span>
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm"
+          title="Close"
+          onclick={() => (modelOpen = false)}
+        >
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="shrink-0 border-b border-base-300 p-2">
+        <input
+          bind:this={mobileSearchEl}
+          class="input input-bordered input-sm w-full"
+          placeholder="Filter models…"
+          value={modelQuery}
+          oninput={(e) => {
+            modelQuery = (e.target as HTMLInputElement).value;
+            activeIdx = -1;
+          }}
+        />
+      </div>
+      <ul class="min-h-0 flex-1 overflow-y-auto p-1.5">
+        {#each visibleModels as m (m.id)}
+          {@const selected = m.id === profile.modelId}
+          <li>
+            <button
+              type="button"
+              class={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm ${selected ? "bg-primary/15 font-medium text-primary" : "hover:bg-base-200"}`}
+              onclick={() => pickModel(m.id)}
+            >
+              <span class="min-w-0 flex-1 break-all">{m.id}</span>
+              {#if m.contextLength}
+                <span class="shrink-0 text-xs opacity-50">{Math.round(m.contextLength / 1000)}k</span>
+              {/if}
+            </button>
+          </li>
+        {:else}
+          <li class="px-3 py-4 text-center text-xs opacity-60">
+            No matching models.
+          </li>
+        {/each}
+      </ul>
+      {#if filteredModels.length > MODEL_PAGE}
+        <div class="shrink-0 border-t border-base-300 px-3 py-1.5 text-[11px] opacity-60">
+          Showing first {MODEL_PAGE} of {filteredModels.length} — type to narrow
+        </div>
+      {/if}
+    </div>
+  {/if}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <form method="dialog" class="modal-backdrop" onclick={onClose}>
     <button type="submit" aria-label="Close"></button>

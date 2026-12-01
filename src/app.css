@@ -60,6 +60,28 @@
   right: 0;
   transform: none;
 }
+@media (max-width: 639px) {
+  [data-tip]:hover::after,
+  [data-tip]:focus-within::after {
+    left: 0;
+    right: auto;
+    transform: none;
+    max-width: min(220px, calc(100vw - 16px));
+    white-space: normal;
+    text-align: left;
+  }
+  [data-tip][data-tip-align="end"]:hover::after,
+  [data-tip][data-tip-align="end"]:focus-within::after {
+    left: auto;
+    right: 0;
+    transform: none;
+  }
+}
+@media (hover: none) and (pointer: coarse) {
+  [data-tip]::after {
+    display: none !important;
+  }
+}
 
 /* ---------- underline for freshly generated LLM text ----------------------
  * A 2px bar along the bottom of each line fragment the new range spans (the
@@ -70,6 +92,15 @@
   height: 2px;
   border-radius: 1px;
   background-color: color-mix(in oklab, var(--color-primary) 75%, transparent);
+}
+
+/* DaisyUI v5 uses `appearance: base-select; display: flex` on .select, which lets
+ * <selectedcontent> overflow instead of clipping with ellipsis. Reverting to
+ * standard appearance + block display keeps native dropdowns while truncating cleanly. */
+.select-ellipsis {
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
 }
 
 /* ---------- mobile form controls ---------------------------------------------

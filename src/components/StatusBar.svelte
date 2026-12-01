@@ -41,15 +41,9 @@ const contextPct = $derived(contextUsed !== null && maxContext > 0 ? Math.min(10
 const modelLoading = $derived(models.length === 0 && !!activeProfile?.baseUrl)
 const modelTitle = $derived(activeProfile?.modelId ? `Model: ${activeProfile.modelId}` : 'Model')
 
-/** Shorten a model label for the narrow status-bar select (native selects clip without an ellipsis). */
-function shortModel(m: ModelInfo): string {
-  const ctx = m.contextLength ? ` (${Math.round(m.contextLength / 1000)}k)` : ''
-  const budget = 28 - ctx.length
-  if (m.id.length <= budget) return m.id + ctx
-  const cut = m.id.slice(0, Math.max(budget, 4))
-  const sep = Math.max(cut.lastIndexOf('/'), cut.lastIndexOf('-'))
-  const name = sep > budget * 0.5 ? cut.slice(0, sep) : cut
-  return `${name}…${ctx}`
+/** Full model label for `<option>` so mobile OS pickers and desktop menus show the complete name. */
+function modelOptionLabel(m: ModelInfo): string {
+  return m.contextLength ? `${m.id} (${Math.round(m.contextLength / 1000)}k)` : m.id
 }
 </script>
 
@@ -85,7 +79,7 @@ function shortModel(m: ModelInfo): string {
     <span class={`tabular-nums ${exceedsModel ? 'font-semibold text-warning' : 'opacity-60'}`}>{maxContext.toLocaleString()}</span>
   </button>
 
-  <span class="ml-auto flex shrink-0 items-center gap-2">
+  <span class="flex w-full min-w-0 max-w-full shrink-0 items-center gap-2 sm:ml-auto sm:w-auto">
     {#if genStats.active}
       <span class="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-primary">
         <i class="fa-solid fa-spinner fa-spin"></i>
@@ -94,7 +88,7 @@ function shortModel(m: ModelInfo): string {
     {/if}
 
     <select
-      class="select select-bordered select-xs w-28 shrink-0 sm:w-36"
+      class="select select-bordered select-xs w-24 shrink-0 sm:w-36"
       value={activeProfile?.id ?? ''}
       onchange={(e) => onSelectProfile((e.target as HTMLSelectElement).value)}
       title="Server profile"
@@ -105,9 +99,9 @@ function shortModel(m: ModelInfo): string {
       {/each}
     </select>
 
-    <div class="flex shrink-0 items-center gap-1">
+    <div class="flex min-w-0 flex-1 items-center gap-1 sm:flex-none">
       <select
-        class="select select-bordered select-xs w-40 shrink-0 sm:w-52"
+        class="select select-bordered select-xs select-ellipsis min-w-0 flex-1 overflow-hidden text-ellipsis sm:w-52 sm:max-w-52 sm:flex-none"
         value={activeProfile?.modelId ?? ''}
         onchange={(e) => onSelectModel((e.target as HTMLSelectElement).value)}
         title={modelTitle}
@@ -117,7 +111,7 @@ function shortModel(m: ModelInfo): string {
           {modelLoading ? 'loading models…' : 'no model'}
         </option>
         {#each models as m (m.id)}
-          <option value={m.id} title={m.id}>{shortModel(m)}</option>
+          <option value={m.id} title={m.id}>{modelOptionLabel(m)}</option>
         {/each}
       </select>
       <button class="btn btn-ghost btn-xs shrink-0" title="Refresh model list" onclick={onRefreshModels}>
