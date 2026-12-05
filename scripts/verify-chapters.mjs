@@ -80,6 +80,9 @@ try {
   const page = await context.newPage()
   page.setDefaultTimeout(8000)
   page.on('pageerror', (e) => {
+    // Ignore ServiceWorker registration failures — the PWA plugin injects registerSW.js
+    // which cannot register under file:// (origin is null). Not a real app error.
+    if (/Failed to register a ServiceWorker/i.test(e.message)) return
     pageErrors.push(e.message)
     console.error('[pageerror]', e.message)
   })

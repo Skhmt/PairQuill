@@ -65,7 +65,7 @@ try {
   const browser = await chromium.launch({ channel: 'msedge' })
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   page.setDefaultTimeout(8000)
-  page.on('pageerror', (e) => { pageErrors.push(e.message); step('[pageerror] ' + e.message) })
+  page.on('pageerror', (e) => { if (/Failed to register a ServiceWorker/i.test(e.message)) return; pageErrors.push(e.message); step('[pageerror] ' + e.message) })
 
   // ---- deterministic state: wipe IndexedDB, seed a mock profile ------------
   // First load lets the app boot and flush its debounced save; then we clear all
