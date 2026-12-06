@@ -14,6 +14,7 @@ $effect(() => {
     <ul class="space-y-1.5 text-sm">
       <li class="flex items-center justify-between gap-4"><span>Continue from cursor</span><kbd class="kbd kbd-sm">Ctrl</kbd> <kbd class="kbd kbd-sm">Enter</kbd></li>
       <li class="flex items-center justify-between gap-4"><span>Retry last generation</span><span><kbd class="kbd kbd-sm">Ctrl</kbd> <kbd class="kbd kbd-sm">Shift</kbd> <kbd class="kbd kbd-sm">Y</kbd></span></li>
+      <li class="flex items-center justify-between gap-4"><span>Undo / redo AI edit or insertion</span><span><kbd class="kbd kbd-sm">Ctrl</kbd> <kbd class="kbd kbd-sm">Z</kbd> / <kbd class="kbd kbd-sm">Ctrl</kbd> <kbd class="kbd kbd-sm">Shift</kbd> <kbd class="kbd kbd-sm">Z</kbd></span></li>
       <li class="flex items-center justify-between gap-4"><span>Expand selection</span><span><kbd class="kbd kbd-sm">Ctrl</kbd> <kbd class="kbd kbd-sm">Shift</kbd> <kbd class="kbd kbd-sm">E</kbd></span></li>
       <li class="flex items-center justify-between gap-4"><span>Condense selection</span><span><kbd class="kbd kbd-sm">Ctrl</kbd> <kbd class="kbd kbd-sm">Shift</kbd> <kbd class="kbd kbd-sm">C</kbd></span></li>
       <li class="flex items-center justify-between gap-4"><span>Grammar-fix selection</span><span><kbd class="kbd kbd-sm">Ctrl</kbd> <kbd class="kbd kbd-sm">Shift</kbd> <kbd class="kbd kbd-sm">G</kbd></span></li>

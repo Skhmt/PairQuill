@@ -309,6 +309,10 @@ let prevLen = 0
 let fitRaf = 0
 const MAX_UNDO = 30
 let undoStack: string[] = []
+/** Texts removed by our programmatic Ctrl+Z, available to Ctrl+Shift+Z (capped like undoStack). */
+let redoStack: string[] = []
+/** True from a programmatic undo until the next manual edit or new programmatic edit. */
+let undoActive = false
 /** Tracks the last doc.content produced by a programmatic edit so Ctrl+Z undoes AI ops without hijacking manual typing undo. */
 let lastProgrammaticContent: string | null = null
 
@@ -318,6 +322,18 @@ function pushUndo(snapshot: string) {
   if (undoStack.length > MAX_UNDO) undoStack.shift()
 }
 
+function pushRedo(snapshot: string) {
+  if (redoStack[redoStack.length - 1] === snapshot) return
+  redoStack.push(snapshot)
+  if (redoStack.length > MAX_UNDO) redoStack.shift()
+}
+
+/** Manual edits and new programmatic edits discard the redo chain, like standard editors. */
+function discardRedo() {
+  redoStack = []
+  undoActive = false
+}
+
 function handleEditorKeydown(e: KeyboardEvent) {
   if (gen) return
   const mod = e.ctrlKey || e.metaKey
@@ -325,8 +341,22 @@ function handleEditorKeydown(e: KeyboardEvent) {
     if (undoStack.length > 0 && lastProgrammaticContent === currentText) {
       e.preventDefault()
       const prev = undoStack.pop()!
+      pushRedo(currentText)
       commitText(prev)
       lastProgrammaticContent = undoStack.length > 0 ? prev : null
+      undoActive = true
+      newRange = null
+    }
+  } else if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z') {
+    // Ctrl+Shift+Z: restore what the programmatic undo just removed. Only available
+    // right after such an undo — manual typing keeps the textarea's native redo.
+    if (redoStack.length > 0 && undoActive) {
+      e.preventDefault()
+      const next = redoStack.pop()!
+      undoStack.push(currentText)
+      if (undoStack.length > MAX_UNDO) undoStack.shift()
+      commitText(next)
+      lastProgrammaticContent = next
       newRange = null
     }
   }
@@ -398,6 +428,7 @@ $effect(() => {
 function handleInput(e: Event) {
   if (gen) return
   lastProgrammaticContent = null
+  discardRedo() // typing after an undo discards the redo chain
   newRange = null // any manual edit clears the "new text" highlight
   commitText((e.target as HTMLTextAreaElement).value)
   updateSelection()
@@ -409,6 +440,7 @@ function insertText(text: string) {
   const start = el?.selectionStart ?? currentText.length
   const end = el?.selectionEnd ?? start
   pushUndo(currentText)
+  discardRedo() // a new programmatic edit replaces the redo chain
   const next = currentText.slice(0, start) + text + currentText.slice(end)
   commitText(next)
   lastProgrammaticContent = next
@@ -592,6 +624,7 @@ async function runOp(op: OpKind, customInstruction?: string) {
       newRange = null
     } else {
       if (!undoPushed) pushUndo(originalContent)
+      discardRedo() // the generation's result replaces the redo chain
       const finalContent = before + full + after
       commitText(finalContent, opChapter)
       lastProgrammaticContent = finalContent
@@ -663,6 +696,7 @@ async function runOp(op: OpKind, customInstruction?: string) {
               oninput={(e) => {
                 if (gen) return
                 lastProgrammaticContent = null
+                discardRedo() // typing after an undo discards the redo chain
                 newRange = null
                 focusedChapterId = ch.id
                 commitText((e.target as HTMLTextAreaElement).value, ch)

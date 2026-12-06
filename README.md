@@ -79,6 +79,7 @@ Every request's system prompt is rendered from the profile's template (or a buil
 | --- | --- |
 | Continue from cursor | `Ctrl+Enter` |
 | Retry last generation | `Ctrl+Shift+Y` |
+| Undo / redo an AI edit or insertion | `Ctrl+Z` / `Ctrl+Shift+Z` |
 | Expand selection | `Ctrl+Shift+E` |
 | Condense selection | `Ctrl+Shift+C` |
 | Grammar-fix selection | `Ctrl+Shift+G` |
