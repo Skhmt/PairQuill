@@ -504,7 +504,7 @@
               ><i class="fa-solid fa-check mr-1"></i>{test.message}</span
             >{/if}
           {#if test.status === "err"}<span
-              class="text-xs text-error"
+              class="block w-full whitespace-pre-wrap break-words text-xs text-error"
               title={test.message}
               ><i class="fa-solid fa-triangle-exclamation mr-1"
               ></i>{test.message}</span

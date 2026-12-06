@@ -54,13 +54,104 @@ function authHeaders(apiKey: string): Record<string, string> {
   return h
 }
 
+/** True for user-driven cancellations (AbortController), which must propagate untouched. */
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof Error || (typeof DOMException !== 'undefined' && err instanceof DOMException)) &&
+    (err as { name?: string }).name === 'AbortError'
+  )
+}
+
+/** Host portion of a URL for error messages ("" when unparseable). */
+function urlHost(url: string): string {
+  try {
+    return new URL(url).host
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * Turn a raw fetch() rejection into an actionable message. Browsers deliberately
+ * hide the underlying cause of network failures — a CORS block, a refused
+ * connection and a DNS miss all surface as the same opaque "Failed to fetch"
+ * TypeError — so we infer the likely causes from the URL and the page's origin.
+ */
+function friendlyNetworkError(err: unknown, url: string): Error {
+  if (isAbortError(err)) return err as Error
+
+  const raw = err instanceof Error ? err.message : String(err)
+  if (/invalid url|failed to (parse|construct)/i.test(raw)) {
+    return new Error(`"${url}" could not be parsed as a URL — check the Base URL for typos.`)
+  }
+
+  let host = urlHost(url)
+  let protocol = ''
+  try {
+    protocol = new URL(url).protocol
+  } catch {
+    /* unparseable — fall through with the raw value */
+  }
+  if (!host) host = url
+
+  const pageProtocol = typeof location !== 'undefined' ? location.protocol : ''
+  const localTarget = protocol === 'http:' && isLocalHost(host)
+
+  const lines = [
+    `Could not reach ${host}.`,
+    '',
+    'The browser refused the request. Most likely causes:',
+    '• The server is not running, or the address/port is wrong.',
+    '• The server did not send CORS headers, so the browser blocked the response. Enable CORS in the server settings (for example OLLAMA_ORIGINS=* for Ollama), or serve the app from the same origin as the API.',
+  ]
+  if (pageProtocol === 'https:' && protocol === 'http:' && !localTarget) {
+    lines.push('• Mixed content: an HTTPS page cannot call a plain-HTTP server.')
+  }
+  if (pageProtocol === 'file:') {
+    lines.push(
+      '• PairQuill was opened directly from disk (file://), which most servers reject. Serve it over http(s) instead.',
+    )
+  }
+  return new Error(`${lines.join('\n')}\nBrowser reported: ${raw}`)
+}
+
+/** Format a non-2xx HTTP error, tolerating empty bodies. */
+function httpErrorMessage(status: number, body: string): string {
+  const text = body.trim()
+  if (!text) return `HTTP ${status} — the server returned no error details.`
+  return `HTTP ${status}: ${text.slice(0, 1000)}`
+}
+
+/**
+ * fetch() that converts network-level failures (server down, CORS block, bad
+ * URL) into actionable errors instead of the browser's opaque TypeError.
+ */
+async function apiFetch(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init)
+  } catch (err) {
+    throw friendlyNetworkError(err, url)
+  }
+}
+
 export async function listModels(baseUrl: string, apiKey: string): Promise<ModelInfo[]> {
-  const res = await fetch(`${normalizeBaseUrl(baseUrl)}/models`, {
+  const url = `${normalizeBaseUrl(baseUrl)}/models`
+  const res = await apiFetch(url, {
     headers: authHeaders(apiKey),
     referrerPolicy: 'no-referrer',
   })
-  if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await safeText(res)).slice(0, 200)}`)
-  const json = (await res.json()) as { data?: Array<Record<string, unknown>> }
+  if (!res.ok) throw new Error(httpErrorMessage(res.status, await safeText(res)))
+  const text = await safeText(res)
+  let json: { data?: Array<Record<string, unknown>> }
+  try {
+    json = JSON.parse(text)
+  } catch {
+    // A 200 with non-JSON usually means a web page, captive portal or proxy
+    // answered instead of the API — point that out instead of crashing.
+    throw new Error(
+      `The response from ${urlHost(url) || url} was not valid JSON — the URL may point at a web page or proxy instead of the API. Received: ${text.slice(0, 160) || '(empty body)'}`,
+    )
+  }
   const data = Array.isArray(json.data) ? json.data : []
   return data.map((m) => ({
     id: String(m.id ?? ''),
@@ -79,7 +170,8 @@ interface StreamResult {
 
 /**
  * Stream a chat completion. Returns the full generated text.
- * Throws on HTTP errors or if the stream ends without [DONE] (partial text is still returned on abort).
+ * Throws on HTTP errors, network failures (server down, CORS block) or a lost
+ * connection; aborts reject with an AbortError.
  */
 export async function chatStream(
   baseUrl: string,
@@ -106,7 +198,7 @@ export async function chatStream(
     console.groupEnd()
   }
 
-  const res = await fetch(endpoint, {
+  const res = await apiFetch(endpoint, {
     method: 'POST',
     headers: authHeaders(apiKey),
     referrerPolicy: 'no-referrer',
@@ -117,11 +209,11 @@ export async function chatStream(
   if (!res.ok || !res.body) {
     // Keep a generous slice of the server's error body — rate-limit and quota
     // messages are long, and the UI now shows them in a wrapping box.
-    const errText = (await safeText(res)).slice(0, 1000)
+    const errText = await safeText(res)
     if (import.meta.env.DEV) {
       console.error(`[LLM] ← Error (${model}): HTTP ${res.status}`, errText)
     }
-    throw new Error(`HTTP ${res.status}: ${errText}`)
+    throw new Error(httpErrorMessage(res.status, errText))
   }
 
   const reader = res.body.getReader()
@@ -190,6 +282,17 @@ export async function chatStream(
     // stream closed without [DONE] — flush any trailing line
     if (buf.trim()) handleLine(buf)
     return { text: full, promptTokens, completionTokens }
+  } catch (err) {
+    // User-initiated stops must keep propagating as AbortError (callers stay silent on those).
+    if (isAbortError(err)) throw err
+    // The connection dropped mid-response — say so instead of leaking a raw TypeError.
+    if (import.meta.env.DEV) {
+      console.error(`[LLM] ← Stream error (${model}):`, err)
+    }
+    throw new Error(
+      `The connection to ${urlHost(endpoint) || endpoint} was lost during generation. ` +
+        `Check that the server is still running and the network is stable.`,
+    )
   } finally {
     if (import.meta.env.DEV) {
       console.groupCollapsed(`[LLM] ← Response (${model})`)

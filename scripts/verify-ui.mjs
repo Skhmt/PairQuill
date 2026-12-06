@@ -204,57 +204,48 @@ try {
     JSON.stringify(tipCss),
   )
 
-  // ---- T2c: reply-length slider (top bar, left of the selection ops) ----------
-  // KNOWN-DRIFT (pre-existing, tracked separately): this slider now lives inside the
-  // hamburger menu, so the bare top-bar probe below finds nothing. The presence check
-  // records the drift as a FAIL; the rest is skipped so the suite reaches later sections
-  // instead of crashing on an unguarded boundingBox() timeout.
-  const replySlider = page.locator('header input[type="range"][aria-label="Reply length"]')
-  const replySliderPresent = (await replySlider.count()) === 1
+  // ---- T2c: reply-length slider (Generation section of the hamburger menu) -------
+  await openMenu()
+  const menu2c = page.locator('[role="menu"]')
+  const replySlider = menu2c.locator('input[type="range"][aria-label="Reply length"]')
+  // The value/label span uses tabular-nums so stepping never jitters the layout.
+  const replyValue = menu2c.locator('label:has(input[aria-label="Reply length"]) span.tabular-nums')
   check(
-    'T2c slider: present with a doc, default ~1 page (2^10 = 1024 tokens)',
-    replySliderPresent && (await replySlider.inputValue()) === '10',
+    'T2c slider: present in the menu with a doc, default ~1 page (2^10 = 1024 tokens)',
+    (await replySlider.count()) === 1 &&
+      (await menu2c.getByText('Generation', { exact: true }).count()) === 1 &&
+      (await replySlider.inputValue().catch(() => '?')) === '10' &&
+      (await replyValue.innerText()) === '1,024 tokens · ~1 page',
+    `value=${await replySlider.inputValue().catch(() => '?')} label=${JSON.stringify(await replyValue.innerText().catch(() => null))}`,
   )
-  if (!replySliderPresent) {
-    step('T2c: slider not in the top bar (moved to the hamburger menu) — skipping remaining T2c checks')
-  } else {
-    const sliderBox = await replySlider.boundingBox()
-    const expandBox = await page.locator('button[aria-label="Expand"]').boundingBox()
-    check(
-      'T2c slider: positioned to the left of the Expand button',
-      !!sliderBox && !!expandBox && sliderBox.x < expandBox.x,
-    )
-    await replySlider.focus()
-    await page.keyboard.press('ArrowLeft') // 1024 -> 512
-    await page.waitForTimeout(300)
-    check(
-      'T2c slider: stepping down updates the human-readable label',
-      (await replySlider.inputValue()) === '9' &&
-        (await page.locator('header').getByText('(a few paragraphs)', { exact: true }).count()) === 1,
-    )
-    const replyControl = page.locator('header label', { has: page.locator('input[type="range"][aria-label="Reply length"]') })
-    const replySpans = replyControl.locator('span')
-    const spanCount = await replySpans.count()
-    const spanTexts = []
-    for (let i = 0; i < spanCount; i++) spanTexts.push(await replySpans.nth(i).innerText())
-    check(
-      'T2c slider: shows the token count (512) before the description',
-      spanCount === 2 && spanTexts[0] === '512' && spanTexts[1] === '(a few paragraphs)',
-      `count=${spanCount} texts=${JSON.stringify(spanTexts)}`,
-    )
-    await page.keyboard.press('ArrowLeft') // 512 -> 256 ("a paragraph" — a different label width)
-    await page.waitForTimeout(300)
-    const sliderBoxAfter = await replySlider.boundingBox()
-    check(
-      'T2c slider: fixed-width label does not shift the slider while dragging',
-      !!sliderBox && !!sliderBoxAfter && sliderBox.x === sliderBoxAfter.x && sliderBox.width === sliderBoxAfter.width,
-    )
-    await page.waitForTimeout(1200) // let the debounced settings save flush
-    await page.reload()
-    await page.waitForSelector('footer')
-    await page.locator('header button:has-text("Continue")').waitFor({ timeout: 5000 })
-    check('T2c slider: choice persists after reload', (await replySlider.inputValue()) === '8')
-  }
+  await replySlider.focus()
+  await page.keyboard.press('ArrowLeft') // 1024 -> 512
+  await page.waitForTimeout(300)
+  const sliderBox = await replySlider.boundingBox()
+  check(
+    'T2c slider: stepping down updates the human-readable label',
+    (await replySlider.inputValue()) === '9' &&
+      (await replyValue.innerText()) === '512 tokens · a few paragraphs',
+    JSON.stringify(await replyValue.innerText().catch(() => null)),
+  )
+  await page.keyboard.press('ArrowLeft') // 512 -> 256 ("a paragraph" — a different label width)
+  await page.waitForTimeout(300)
+  const sliderBoxAfter = await replySlider.boundingBox()
+  check(
+    'T2c slider: fixed-width label does not shift the slider while dragging',
+    !!sliderBox && !!sliderBoxAfter && sliderBox.x === sliderBoxAfter.x && sliderBox.width === sliderBoxAfter.width,
+  )
+  await page.keyboard.press('Escape') // close the menu
+  await page.waitForTimeout(1200) // let the debounced settings save flush
+  await page.reload()
+  await page.waitForSelector('footer')
+  await page.locator('header button:has-text("Continue")').waitFor({ timeout: 5000 })
+  await openMenu()
+  check(
+    'T2c slider: choice persists after reload',
+    (await page.locator('[role="menu"] input[type="range"][aria-label="Reply length"]').inputValue()) === '8',
+  )
+  await page.keyboard.press('Escape') // close the menu before moving on
 
   // ---- T3: Stories modal — inline rename ------------------------------------
   await ta.fill('The lighthouse keeper climbed the spiral stairs as the storm rolled in off the bay.\nShe lit the great lamp and watched the beam sweep the black water.')
@@ -421,74 +412,73 @@ try {
   check('T7c instruct: text actually grew', (await ta.inputValue()).length > lenBeforeInstr)
 
   // ---- T7d: content rating — slider guidance flows into every request ----------
-  // KNOWN-DRIFT (pre-existing, tracked separately): like T2c, the rating slider moved into
-  // the hamburger menu. The presence check records the drift as a FAIL; the rest is skipped
-  // so the suite continues instead of crashing on ratingSlider.focus().
-  const ratingSlider = page.locator('input[type="range"][aria-label="Content rating"]')
-  const ratingSliderPresent = (await ratingSlider.count()) === 1
+  // The rating slider lives in the hamburger menu's Generation section (like T2c), so
+  // each stop is adjusted there and the menu is closed before generating.
+  await openMenu()
+  const menu7d = page.locator('[role="menu"]')
+  const ratingSlider = menu7d.locator('input[type="range"][aria-label="Content rating"]')
   check(
-    'T7d rating: slider present with 3 stops (0..2), defaulting to SFW',
-    ratingSliderPresent &&
-      (await ratingSlider.getAttribute('min')) === '0' &&
-      (await ratingSlider.getAttribute('max')) === '2' &&
-      (await ratingSlider.inputValue()) === '0',
+    'T7d rating: slider present with 3 stops (0..2), defaulting to Safe',
+    (await ratingSlider.count()) === 1 &&
+      (await ratingSlider.getAttribute('min').catch(() => null)) === '0' &&
+      (await ratingSlider.getAttribute('max').catch(() => null)) === '2' &&
+      (await ratingSlider.inputValue().catch(() => '?')) === '0',
+    `value=${await ratingSlider.inputValue().catch(() => '?')}`,
   )
-  if (!ratingSliderPresent) {
-    step('T7d: rating slider not in the bar (moved to the hamburger menu) — skipping remaining T7d checks')
-  } else {
-    check(
-      'T7d rating: SFW label shown in the bar',
-      (await page.locator('header').getByText('SFW', { exact: true }).count()) === 1,
-    )
-    const windCount = async () => (await ta.inputValue()).split(GENERATED).length - 1
-    await page.waitForTimeout(500) // let the last generation's stream fully commit before baselining
-    let expectedWind = await windCount() // one mock sentence per generation so far
-    const ratingPrompts = []
-    for (const [label, phrase] of [
-      ['SFW', 'safe for work'],
-      ['Romance / Softcore', 'softcore level'],
-      ['Explicit / Hardcore', 'Explicit content is permitted'],
-    ]) {
-      const target = label === 'SFW' ? 0 : label.startsWith('Romance') ? 1 : 2
-      await ratingSlider.focus()
-      while (Number(await ratingSlider.inputValue()) !== target) {
-        await page.keyboard.press(Number(await ratingSlider.inputValue()) < target ? 'ArrowRight' : 'ArrowLeft')
-      }
-      check(
-        `T7d rating: bar label shows "${label}"`,
-        (await page.locator('header').getByText(label, { exact: true }).count()) === 1,
-      )
-      const prevBody = lastChatBody
-      await contBtn.click()
-      expectedWind++
-      // Node-side wait for the new request body to be captured, then page-side wait for
-      // the mock sentence to land in the editor; assert on the captured snapshot.
-      const deadline = Date.now() + 10_000
-      while (lastChatBody === prevBody && Date.now() < deadline) await page.waitForTimeout(50)
-      const body = lastChatBody
-      const sysPrompt = body?.messages?.[0]?.content ?? ''
-      ratingPrompts.push(sysPrompt)
-      const settled = await page
-        .waitForFunction(
-          // Playwright passes `arg` as a single value — destructure the [gen, n] pair.
-          ([gen, n]) => document.querySelector('textarea[placeholder^="Start writing"]').value.split(gen).length - 1 >= n,
-          [GENERATED, expectedWind],
-          { timeout: 10_000 },
-        )
-        .then(() => true)
-        .catch(() => false)
-      check(
-        `T7d rating: request at "${label}" carries its guidance`,
-        body !== prevBody && settled && sysPrompt.includes(`Content rating: ${label}`) && sysPrompt.includes(phrase),
-        `newBody=${body !== prevBody} settled=${settled} wind=${await windCount()} hasRatingBlock=${sysPrompt.includes('Content rating:')}`,
-      )
+  check(
+    'T7d rating: menu shows the current rating label',
+    (await menu7d.getByText('Safe', { exact: true }).count()) === 1,
+  )
+  const windCount = async () => (await ta.inputValue()).split(GENERATED).length - 1
+  await page.waitForTimeout(500) // let the last generation's stream fully commit before baselining
+  let expectedWind = await windCount() // one mock sentence per generation so far
+  const ratingPrompts = []
+  for (const [label, phrase] of [
+    ['Safe', 'safe for work'],
+    ['Suggestive', 'softcore level'],
+    ['Explicit', 'Explicit content is permitted'],
+  ]) {
+    const target = label === 'Safe' ? 0 : label === 'Suggestive' ? 1 : 2
+    const slider = (await openMenu()).locator('input[type="range"][aria-label="Content rating"]')
+    await slider.focus()
+    while (Number(await slider.inputValue()) !== target) {
+      await page.keyboard.press(Number(await slider.inputValue()) < target ? 'ArrowRight' : 'ArrowLeft')
     }
     check(
-      'T7d rating: system prompt differs for every stop',
-      new Set(ratingPrompts).size === 3,
-      `unique=${new Set(ratingPrompts).size}`,
+      `T7d rating: menu label shows "${label}"`,
+      (await page.locator('[role="menu"]').getByText(label, { exact: true }).count()) === 1,
+    )
+    const prevBody = lastChatBody
+    await page.keyboard.press('Escape') // close the menu so Continue is reachable
+    await contBtn.click()
+    expectedWind++
+    // Node-side wait for the new request body to be captured, then page-side wait for
+    // the mock sentence to land in the editor; assert on the captured snapshot.
+    const deadline = Date.now() + 10_000
+    while (lastChatBody === prevBody && Date.now() < deadline) await page.waitForTimeout(50)
+    const body = lastChatBody
+    const sysPrompt = body?.messages?.[0]?.content ?? ''
+    ratingPrompts.push(sysPrompt)
+    const settled = await page
+      .waitForFunction(
+        // Playwright passes `arg` as a single value — destructure the [gen, n] pair.
+        ([gen, n]) => document.querySelector('textarea[placeholder^="Start writing"]').value.split(gen).length - 1 >= n,
+        [GENERATED, expectedWind],
+        { timeout: 10_000 },
+      )
+      .then(() => true)
+      .catch(() => false)
+    check(
+      `T7d rating: request at "${label}" carries its guidance`,
+      body !== prevBody && settled && sysPrompt.includes(`Content rating: ${label}`) && sysPrompt.includes(phrase),
+      `newBody=${body !== prevBody} settled=${settled} wind=${await windCount()} hasRatingBlock=${sysPrompt.includes('Content rating:')}`,
     )
   }
+  check(
+    'T7d rating: system prompt differs for every stop',
+    new Set(ratingPrompts).size === 3,
+    `unique=${new Set(ratingPrompts).size}`,
+  )
 
   // ---- T8: save current story (.json) + re-import it --------------------------
   const dlPath = path.join(os.tmpdir(), 'pairquill-verify-story.json')
@@ -736,27 +726,26 @@ try {
     `T11 server modal: list opened ${dir1} does not cover the refresh button`,
     (await listOpen11()) && (await btnClearOfList11()) && (await topIsBtn11()),
   )
-  await page.keyboard.press('Escape') // closes only the list
-  // fitDropdown measures room inside the modal box, so viewport height alone never flips the
-  // direction; phone width (<768) is what forces dropUp=false. Use whichever yields the opposite.
-  if (dir1 === 'up') await page.setViewportSize({ width: 390, height: 844 })
-  else await page.setViewportSize({ width: 1280, height: 720 })
-  await page.waitForTimeout(300)
-  btnBox11 = await refreshBtn.boundingBox() // modal re-centers on resize — recapture
-  await unfocusModelInput()
-  await modelInput.click() // refits with the new viewport
-  await page.waitForTimeout(300)
-  // On phone width fitDropdown also nudges the box scroll so the list has room below the
-  // input — that moves the button between the pre-open capture and the open state, so the
-  // overlap check must compare against the button's final (post-open) position.
-  btnBox11 = await refreshBtn.boundingBox()
-  const dir2 = await dirOf11()
-  check(
-    `T11 server modal: list opened ${dir2} does not cover the refresh button`,
-    (await listOpen11()) && (await btnClearOfList11()) && (await topIsBtn11()),
-  )
   await page.keyboard.press('Escape') // closes only the list; dialog stays open
-  await page.keyboard.press('Escape') // close the dialog
+  // The old probe flipped to phone width expecting dropUp=false for the anchored list.
+  // Below md the dropdown is gone entirely — fitDropdown() switches to a full-screen
+  // mobile sheet — so assert that instead: the sheet opens on the input's focus, lists
+  // the models, and no anchored dropdown renders behind it.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.waitForTimeout(300)
+  await unfocusModelInput()
+  await modelInput.click()
+  await page.waitForTimeout(300)
+  const sheet11 = page.locator('dialog[open] [role="dialog"][aria-label="Select model"]')
+  check(
+    'T11 server modal: phone width opens the mobile model sheet instead of a dropdown',
+    (await sheet11.count()) === 1 &&
+      (await sheet11.locator('ul li button').count()) > 0 &&
+      (await dlg11.locator('label[data-model-combo] .absolute').count()) === 0,
+    `sheet=${await sheet11.count()} rows=${await sheet11.locator('ul li button').count()} dropdowns=${await dlg11.locator('label[data-model-combo] .absolute').count()}`,
+  )
+  await page.keyboard.press('Escape') // native cancel closes the dialog (sheet included)
+  await page.setViewportSize({ width: 1440, height: 900 })
 
   // ---- summary -----------------------------------------------------------------
   check('no page errors during run', pageErrors.length === 0, pageErrors.join(' | ').slice(0, 200))
