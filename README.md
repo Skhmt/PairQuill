@@ -11,6 +11,7 @@ A local-first AI co-writing studio for interactive fiction. Write your story, po
 - **Reply length control.** An exponential token slider for how long a reply may be, hard-capped by the profile's own max tokens, with a soft word-count hint when the cap is small enough to actually bite.
 - **Context budget management.** Uses each model's context window (reported by `/models`), reserves room for the reply, and trims the story tail to fit. The Context modal shows a per-section breakdown and lets you override the limit manually.
 - **Chapter mode.** A resizable outline sidebar with add / rename / drag-reorder / delete, per-chapter word counts, manual or AI-generated chapter summaries (injected as consistency context for non-current chapters), and Chapter vs. Full-story view modes. Generation targets only the active chapter.
+- **Revision history.** Automatic text snapshots (per story or per chapter) taken while you write, with a word-level diff view and one-click restore — open the **Revision history** item in the top-bar menu. Restoring is itself undoable with `Ctrl+Z`.
 - **Server profiles.** Multiple named OpenAI-compatible endpoints — curated presets (aggregators, frontier labs, local runtimes) or any custom base URL — with a searchable model list showing context lengths and a one-click connection test.
 - **Portable projects.** Export any story as `.txt`; save the current story or the whole workspace as a `.json` project file; importing merges without overwriting local data.
 - **Appearance.** Seven DaisyUI themes, plus text size, line length, and font (serif / sans / mono) choices in the top-bar menu.
@@ -119,6 +120,7 @@ PairQuill/
 │   │   ├── StoriesModal.svelte # story list: new / import / export / delete
 │   │   ├── WorldModal.svelte   # world notes, characters, tone
 │   │   ├── ShortcutsModal.svelte  # keyboard shortcuts reference (F1)
+│   │   ├── HistoryModal.svelte    # revision history: snapshots, word-level diff, restore
 │   │   └── AboutModal.svelte   # about dialog
 │   ├── config/
 │   │   └── servers.json        # curated endpoint presets
@@ -129,6 +131,8 @@ PairQuill/
 │       ├── prompts.ts          # system prompt templates, rating guidance, per-op messages
 │       ├── tokens.ts           # token estimates and context budget computation
 │       ├── chapters.ts         # chapter model: enable / add / rename / reorder / delete helpers
+│       ├── revisions.ts        # revision-history snapshots (IndexedDB "revisions" store)
+│       ├── diff.ts             # word-level LCS diff for the history panel
 │       ├── project.ts          # .json project file build/parse (v1/v2 compatible)
 │       └── format.ts           # word count, time-ago, and other formatting helpers
 └── scripts/

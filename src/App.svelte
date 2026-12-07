@@ -55,6 +55,8 @@ import StoriesModal from './components/StoriesModal.svelte'
 import WorldModal from './components/WorldModal.svelte'
 import ContextModal from './components/ContextModal.svelte'
 import AboutModal from './components/AboutModal.svelte'
+import HistoryModal from './components/HistoryModal.svelte'
+import { deleteDocRevisions, recordRevision, revisionScope } from './lib/revisions'
 
 // ---------- persisted state (loaded from / saved to IndexedDB) ----------
 let docs = $state<StoryDoc[]>([])
@@ -83,12 +85,13 @@ let contextOpen = $state(false)
 let shortcutsOpen = $state(false)
 let aboutOpen = $state(false)
 let serversOpen = $state(false)
+let historyOpen = $state(false)
 let genStats = $state<GenStats>({ active: false, promptTokens: 0, completionTokens: 0 })
 /** Live selection state from the editor (top bar hint + op button states). */
 let selection = $state<{ has: boolean; words: number }>({ has: false, words: 0 })
 /** True once the active doc has a generation Retry can re-send. */
 let retryAvailable = $state(false)
-let toast = $state<{ msg: string; kind: 'error' | 'info' } | null>(null)
+let toast = $state<{ msg: string; kind: 'error' | 'info'; sticky?: boolean } | null>(null)
 /** One-shot command handed to EditorPane (insert text or run an op). */
 let commandRef = $state<EditorCommand | null>(null)
 
@@ -547,10 +550,23 @@ if (syncChannel) {
 
 // ---------- toasts ----------
 let toastTimer: ReturnType<typeof setTimeout> | null = null
-function showToast(msg: string, kind: 'error' | 'info' = 'info') {
-  toast = { msg, kind }
-  if (toastTimer) clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => (toast = null), 4000)
+/** `sticky` toasts have no auto-dismiss timer — they stay until dismissed or replaced. */
+function showToast(msg: string, kind: 'error' | 'info' = 'info', sticky = false) {
+  toast = { msg, kind, sticky }
+  if (toastTimer) {
+    clearTimeout(toastTimer)
+    toastTimer = null
+  }
+  if (!sticky) toastTimer = setTimeout(() => (toast = null), 4000)
+}
+
+/** Remove the current toast (used when a sticky connection error is superseded). */
+function dismissToast() {
+  toast = null
+  if (toastTimer) {
+    clearTimeout(toastTimer)
+    toastTimer = null
+  }
 }
 
 // ---------- document actions ----------
@@ -705,6 +721,7 @@ function deleteDoc(doc: StoryDoc) {
       pendingGenerationDeletes.push(r.id)
     }
     if (settings.activeDocId === doc.id) settings.activeDocId = docs[0]?.id ?? null
+    void deleteDocRevisions(doc.id).catch(() => {})
   }, 'Delete')
 }
 
@@ -728,6 +745,8 @@ async function refreshModels(): Promise<RefreshResult> {
   }
   try {
     models = await listModels(p.baseUrl, p.apiKey)
+    // Connected — clear any persistent connection error left over from an earlier attempt.
+    if (toast?.sticky) dismissToast()
     // Remember the selection so it survives restarts. Prefer a model the server
     // reports as loaded (LM Studio etc.) over an unloaded one.
     if (models.length > 0) {
@@ -744,7 +763,8 @@ async function refreshModels(): Promise<RefreshResult> {
     return { ok: true, count: models.length }
   } catch (e) {
     const msg = (e as Error).message || 'Connection failed'
-    showToast(`Could not list models: ${msg}`, 'error')
+    // Connection failures are sticky: they stay until dismissed or a later attempt succeeds.
+    showToast(`Could not list models: ${msg}`, 'error', true)
     return { ok: false, message: msg }
   }
 }
@@ -991,6 +1011,8 @@ function handleSummarizeChapter(id: string) {
 
 // ---------- generation callbacks ----------
 function handleGeneration(g: GenerationRecord) {
+  // A completed generation proves the server is reachable — drop any sticky connection error.
+  if (toast?.sticky) dismissToast()
   generations.unshift(g)
   if (generations.length > MAX_GENERATIONS) {
     const dropped = generations.slice(MAX_GENERATIONS)
@@ -1000,6 +1022,64 @@ function handleGeneration(g: GenerationRecord) {
       pendingGenerationDeletes.push(r.id)
     }
   }
+}
+
+// ---------- revision history ----------
+/** What the editor is currently editing: the story itself, or the active chapter. null = not tracked. */
+const historyTarget = $derived.by(() => {
+  const d = activeDoc
+  if (!d) return null
+  if (!docChaptered) return { docId: d.id, chapterId: null }
+  if (viewMode !== 'chapter') return null // full-story view doesn't edit a single scope
+  const ch = currentChapter
+  return ch ? { docId: d.id, chapterId: ch.id } : null
+})
+/** Scope key handed to HistoryModal; null while nothing is being tracked. */
+const historyScope = $derived(historyTarget ? revisionScope(historyTarget.docId, historyTarget.chapterId) : null)
+
+/** How long the text must sit unchanged before a snapshot is recorded. */
+const REVISION_IDLE_MS = 3000
+let revisionTimer: ReturnType<typeof setTimeout> | null = null
+/** Label forced onto the next snapshot (e.g. a restore from the history panel). */
+let pendingRevisionLabel: string | null = null
+/** Most recent generation label, plus whether a generation ran since the last snapshot. */
+let lastGenLabel = ''
+let genSinceCheckpoint = false
+
+$effect(() => {
+  if (genStats.label) {
+    lastGenLabel = genStats.label
+    genSinceCheckpoint = true
+  }
+})
+
+// Snapshot the text once it has been idle for a few seconds — typing bursts and
+// streamed generations each collapse into a single revision. recordRevision()
+// de-dupes against the newest snapshot, so doc/chapter switches are no-ops.
+$effect(() => {
+  if (!loaded) return
+  const target = historyTarget
+  const content = measuredContent
+  if (!target) return
+  if (revisionTimer) clearTimeout(revisionTimer)
+  revisionTimer = setTimeout(() => {
+    revisionTimer = null
+    const label =
+      pendingRevisionLabel ?? (genSinceCheckpoint && lastGenLabel ? lastGenLabel : 'Manual edit')
+    pendingRevisionLabel = null
+    genSinceCheckpoint = false
+    void recordRevision(target.docId, target.chapterId, content, label).catch(() => {})
+  }, REVISION_IDLE_MS)
+  return () => {
+    if (revisionTimer) clearTimeout(revisionTimer)
+  }
+})
+
+/** Restore a revision: route the snapshot text to the editor as a programmatic edit (Ctrl+Z reverts it). */
+function restoreRevision(text: string) {
+  pendingRevisionLabel = 'Restore'
+  commandRef = { kind: 'restore', text }
+  historyOpen = false
 }
 
 // ---------- commands & keyboard shortcuts ----------
@@ -1084,6 +1164,7 @@ $effect(() => {
     onExportTxt={() => activeDoc && exportDoc(activeDoc)}
     onOpenStories={() => (storiesOpen = true)}
     onOpenWorld={() => (worldOpen = true)}
+    onOpenHistory={() => (historyOpen = true)}
     onSetFontSize={(s) => (settings.fontSize = s)}
     onSetMeasure={(m) => (settings.measure = m)}
     onSetFont={(f) => (settings.fontFamily = f)}
@@ -1250,6 +1331,12 @@ $effect(() => {
     exceedsModel={contextExceedsModel}
     modelContext={activeModelInfo?.contextLength}
   />
+  <HistoryModal
+    open={historyOpen}
+    onClose={() => (historyOpen = false)}
+    scope={historyScope}
+    onRestore={restoreRevision}
+  />
 
   <!-- Styled confirmation dialog — replaces the unthemed native window.confirm.
        Rendered last so it stacks above any other open modal (e.g. deleting a
@@ -1289,13 +1376,7 @@ $effect(() => {
           type="button"
           class="-mr-1 -mt-1 h-6 w-6 shrink-0 rounded p-0 opacity-70 hover:opacity-100"
           title="Dismiss"
-          onclick={() => {
-            toast = null
-            if (toastTimer) {
-              clearTimeout(toastTimer)
-              toastTimer = null
-            }
-          }}
+          onclick={dismissToast}
         >
           <i class="fa-solid fa-xmark"></i>
         </button>

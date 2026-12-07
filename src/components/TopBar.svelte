@@ -26,6 +26,7 @@
     onExportTxt,
     onOpenStories,
     onOpenWorld,
+    onOpenHistory,
     onSetFontSize,
     onSetMeasure,
     onSetFont,
@@ -71,6 +72,8 @@
     onExportTxt: () => void;
     onOpenStories: () => void;
     onOpenWorld: () => void;
+    /** Open the revision-history panel (menu dropdown — not always visible). */
+    onOpenHistory: () => void;
     onSetFontSize: (s: "sm" | "md" | "lg") => void;
     onSetMeasure: (m: "narrow" | "normal" | "wide") => void;
     onSetFont: (f: "serif" | "sans" | "mono") => void;
@@ -227,6 +230,18 @@
         >
           <i class="fa-solid fa-globe w-4 text-center"></i>
           <span>World</span>
+        </button>
+        <button
+          role="menuitem"
+          class={ITEM}
+          disabled={!hasDoc}
+          onclick={() => {
+            menuOpen = false;
+            onOpenHistory();
+          }}
+        >
+          <i class="fa-solid fa-clock-rotate-left w-4 text-center"></i>
+          <span>Revision history</span>
         </button>
         {#if hasDoc && !isChaptered && onEnableChapters}
           <button

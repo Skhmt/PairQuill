@@ -301,6 +301,7 @@ $effect(() => {
   else if (cmd.kind === 'stop') stopGeneration()
   else if (cmd.kind === 'open-custom') customOpen = true
   else if (cmd.kind === 'open-instruct') instructOpen = true
+  else if (cmd.kind === 'restore') restoreRevision(cmd.text)
   else void runOp(cmd.op, cmd.customInstruction)
   onCommandDone()
 })
@@ -432,6 +433,15 @@ function handleInput(e: Event) {
   newRange = null // any manual edit clears the "new text" highlight
   commitText((e.target as HTMLTextAreaElement).value)
   updateSelection()
+}
+
+/** Apply a revision snapshot from the history panel — itself undoable with Ctrl+Z. */
+function restoreRevision(text: string) {
+  pushUndo(currentText)
+  discardRedo() // restoring replaces the redo chain, like any new edit
+  commitText(text)
+  lastProgrammaticContent = text
+  newRange = null
 }
 
 function insertText(text: string) {

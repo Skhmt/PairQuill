@@ -3,9 +3,9 @@
 
 const DB_NAME = 'pairquill'
 const LEGACY_DB_NAME = 'pairui'
-const DB_VERSION = 1
+const DB_VERSION = 2
 
-type StoreName = 'documents' | 'profiles' | 'settings' | 'generations'
+type StoreName = 'documents' | 'profiles' | 'settings' | 'generations' | 'revisions'
 
 let dbPromise: Promise<IDBDatabase> | null = null
 
@@ -74,6 +74,8 @@ function openDB(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' })
       if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings')
       if (!db.objectStoreNames.contains('generations')) db.createObjectStore('generations', { keyPath: 'id' })
+      // Revision-history logs, keyed out-of-line by scope (`${docId}:${chapterId ?? '_'}`).
+      if (!db.objectStoreNames.contains('revisions')) db.createObjectStore('revisions')
     }
     req.onsuccess = async () => {
       const db = req.result
@@ -150,6 +152,10 @@ export function idbDeleteMany(store: StoreName, keys: IDBValidKey[]): Promise<vo
 
 export function idbGetAll<T>(store: StoreName): Promise<T[]> {
   return run<T[]>(store, 'readonly', (s) => s.getAll())
+}
+
+export function idbGet<T>(store: StoreName, key: IDBValidKey): Promise<T | undefined> {
+  return run<T | undefined>(store, 'readonly', (s) => s.get(key))
 }
 
 export function idbDelete(store: StoreName, key: IDBValidKey): Promise<undefined> {

@@ -132,6 +132,7 @@ export interface AppSettings {
 export type EditorCommand =
   | { kind: 'op'; op: OpKind; customInstruction?: string }
   | { kind: 'insert'; text: string }
+  | { kind: 'restore'; text: string }
   | { kind: 'stop' }
   | { kind: 'open-custom' }
   | { kind: 'open-instruct' }
