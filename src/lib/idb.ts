@@ -3,6 +3,14 @@
 
 const DB_NAME = 'pairquill'
 const LEGACY_DB_NAME = 'pairui'
+/**
+ * Bump this for every schema change and add a matching `if (oldVersion < N)` step in
+ * openDB()'s onupgradeneeded so databases written by older versions upgrade in place.
+ * Version history:
+ *   1 — initial schema: documents, profiles, settings, generations.
+ *   2 — added the `revisions` store and backfilled chapter/settings fields that
+ *       version-1 rows may be missing.
+ */
 const DB_VERSION = 2
 
 type StoreName = 'documents' | 'profiles' | 'settings' | 'generations' | 'revisions'
@@ -64,18 +72,133 @@ async function migrateLegacyDB(newDb: IDBDatabase): Promise<void> {
   }
 }
 
+/**
+ * v1 -> v2 data migration: backfill StoryDoc fields that documents written by
+ * version 1 may be missing. The app tolerates absent fields at runtime, but
+ * normalizing them here means persisted rows match the current schema and the
+ * editor's `for (const n of doc.worldNotes)` loops can never hit undefined.
+ * Runs inside onupgradeneeded on the versionchange transaction (never await).
+ */
+function backfillDocumentsV2(tx: IDBTransaction): void {
+  const store = tx.objectStore('documents')
+  const req = store.openCursor()
+  req.onsuccess = () => {
+    const cursor = req.result
+    if (!cursor) return
+    const doc = cursor.value as Record<string, unknown>
+    let changed = false
+    if (!Array.isArray(doc.worldNotes)) {
+      doc.worldNotes = []
+      changed = true
+    }
+    if (!Array.isArray(doc.characters)) {
+      doc.characters = []
+      changed = true
+    }
+    if (typeof doc.tone !== 'string') {
+      doc.tone = ''
+      changed = true
+    }
+    if (doc.contextOverride === undefined) {
+      doc.contextOverride = null
+      changed = true
+    }
+    if (doc.chapters === undefined) {
+      doc.chapters = null
+      changed = true
+    }
+    if (typeof doc.createdAt !== 'number') {
+      doc.createdAt = Date.now()
+      changed = true
+    }
+    if (typeof doc.updatedAt !== 'number') {
+      doc.updatedAt = doc.createdAt as number
+      changed = true
+    }
+    if (changed) cursor.update(doc)
+    cursor.continue()
+  }
+}
+
+/**
+ * v1 -> v2 data migration: backfill AppSettings fields that a version-1 settings
+ * row may be missing, mirroring the defaults in App.svelte.
+ */
+function backfillSettingsV2(tx: IDBTransaction): void {
+  const store = tx.objectStore('settings')
+  const req = store.get('app')
+  req.onsuccess = () => {
+    const saved = req.result as Record<string, unknown> | undefined
+    if (!saved || typeof saved !== 'object') return
+    let changed = false
+    if (typeof saved.theme !== 'string') {
+      saved.theme = 'abyss'
+      changed = true
+    }
+    if (typeof saved.fontSize !== 'string') {
+      saved.fontSize = 'md'
+      changed = true
+    }
+    if (typeof saved.measure !== 'string') {
+      saved.measure = 'normal'
+      changed = true
+    }
+    if (typeof saved.fontFamily !== 'string') {
+      saved.fontFamily = 'serif'
+      changed = true
+    }
+    if (typeof saved.replyLength !== 'number') {
+      saved.replyLength = 1024
+      changed = true
+    }
+    if (typeof saved.rating !== 'number') {
+      saved.rating = 0
+      changed = true
+    }
+    if (saved.outlineOpen === undefined) {
+      saved.outlineOpen = true
+      changed = true
+    }
+    if (saved.outlineWidth === undefined) {
+      saved.outlineWidth = 256
+      changed = true
+    }
+    if (changed) store.put(saved, 'app')
+  }
+}
+
 function openDB(): Promise<IDBDatabase> {
   if (dbPromise) return dbPromise
   dbPromise = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION)
-    req.onupgradeneeded = () => {
+    req.onupgradeneeded = (event) => {
       const db = req.result
-      if (!db.objectStoreNames.contains('documents')) db.createObjectStore('documents', { keyPath: 'id' })
-      if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' })
-      if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings')
-      if (!db.objectStoreNames.contains('generations')) db.createObjectStore('generations', { keyPath: 'id' })
-      // Revision-history logs, keyed out-of-line by scope (`${docId}:${chapterId ?? '_'}`).
-      if (!db.objectStoreNames.contains('revisions')) db.createObjectStore('revisions')
+      const tx = req.transaction!
+      const oldVersion = event.oldVersion
+
+      // v0 -> v1: initial schema.
+      if (oldVersion < 1) {
+        db.createObjectStore('documents', { keyPath: 'id' })
+        db.createObjectStore('profiles', { keyPath: 'id' })
+        db.createObjectStore('settings')
+        db.createObjectStore('generations', { keyPath: 'id' })
+      }
+
+      // v1 -> v2: revision-history logs (keyed out-of-line by scope
+      // `${docId}:${chapterId ?? '_'}`) plus a one-time backfill of fields that
+      // version-1 rows may be missing. The backfill is skipped on a fresh install
+      // (oldVersion 0), where the stores are created empty just above.
+      if (oldVersion < 2) {
+        if (!db.objectStoreNames.contains('revisions')) db.createObjectStore('revisions')
+        if (oldVersion >= 1) {
+          backfillDocumentsV2(tx)
+          backfillSettingsV2(tx)
+        }
+      }
+
+      // Future versions: add another `if (oldVersion < N)` step here and bump
+      // DB_VERSION. Schema changes go in the step; data changes belong in a
+      // backfill helper run on the versionchange transaction (never await inside).
     }
     req.onsuccess = async () => {
       const db = req.result
