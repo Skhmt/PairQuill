@@ -44,6 +44,28 @@ export function exportStoryText(doc: StoryDoc): string {
   return doc.chapters!.map((c, i) => `${chapterDisplayTitle(c, i)}\n\n${c.content}`).join('\n\n')
 }
 
+/** One Markdown heading line; stray leading/trailing `#` in the text are stripped so the level stays intact. */
+function mdHeading(level: number, text: string): string {
+  return '#'.repeat(level) + ' ' + text.replace(/^#+|#+$/g, '').trim()
+}
+
+/**
+ * Exported `.md` story: the story title becomes an H1 and, for chaptered docs, each
+ * chapter title becomes an H2 followed by its body. Reuses {@link chapterDisplayTitle}
+ * so headings match the editor's chapter labels.
+ */
+export function exportStoryMarkdown(doc: StoryDoc): string {
+  const parts = [mdHeading(1, doc.title)]
+  if (!isChaptered(doc)) {
+    parts.push(doc.content)
+  } else {
+    for (const [i, c] of doc.chapters!.entries()) {
+      parts.push(mdHeading(2, chapterDisplayTitle(c, i)), c.content)
+    }
+  }
+  return parts.join('\n\n')
+}
+
 export interface FullStoryRender {
   text: string
   /** Start/end character offsets of each chapter in `text`, in chapter order. */

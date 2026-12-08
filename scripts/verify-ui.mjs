@@ -76,10 +76,10 @@ try {
   await page.waitForTimeout(1600)
   await page.evaluate(async (port) => {
     const db = await new Promise((res, rej) => {
-      const r = indexedDB.open('pairquill', 1)
+      const r = indexedDB.open('pairquill', 2) // matches DB_VERSION in src/lib/idb.ts
       r.onupgradeneeded = () => {
         const d = r.result
-        for (const [name, keyPath] of [['documents', 'id'], ['profiles', 'id'], ['settings', null], ['generations', 'id']]) {
+        for (const [name, keyPath] of [['documents', 'id'], ['profiles', 'id'], ['settings', null], ['generations', 'id'], ['revisions', null]]) {
           if (!d.objectStoreNames.contains(name)) d.createObjectStore(name, keyPath ? { keyPath } : {})
         }
       }

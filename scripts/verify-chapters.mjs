@@ -5,7 +5,7 @@
 // 4. Generation in Chapter mode (only active chapter sent as story tail)
 // 5. Summaries (manual & AI summarize, ContextModal toggle + budget line, prompt injection)
 // 6. Full-story view (read-only, separators, disabled Continue, outline navigation, lossless switch back)
-// 7. Project v2 export / v1 backward-compatible import + helper invariants
+// 7. Project v2 export / v1 backward-compatible import + helper invariants (incl. .md export)
 
 import http from 'node:http'
 import path from 'node:path'
@@ -94,10 +94,10 @@ try {
   // Seed a clean legacy non-chaptered story + mock profile
   await page.evaluate(async (port) => {
     const db = await new Promise((res, rej) => {
-      const r = indexedDB.open('pairquill', 1)
+      const r = indexedDB.open('pairquill', 2) // matches DB_VERSION in src/lib/idb.ts
       r.onupgradeneeded = () => {
         const d = r.result
-        for (const [name, keyPath] of [['documents', 'id'], ['profiles', 'id'], ['settings', null], ['generations', 'id']]) {
+        for (const [name, keyPath] of [['documents', 'id'], ['profiles', 'id'], ['settings', null], ['generations', 'id'], ['revisions', null]]) {
           if (!d.objectStoreNames.contains(name)) d.createObjectStore(name, keyPath ? { keyPath } : {})
         }
       }
@@ -475,6 +475,23 @@ try {
     '7. TXT export: includes chapter headers before each chapter',
     txtExported.includes('Prologue\n\n') && txtExported.includes('Opening\n\nPart One text.'),
     JSON.stringify(txtExported.slice(0, 120)),
+  )
+
+  // Verify .md export: story title as H1, chapter titles as H2, bodies preserved
+  await page.click('header button[title="Menu"]')
+  const [mdDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('[role="menu"]').getByRole('menuitem', { name: 'Export current story (.md)', exact: true }).click(),
+  ])
+  check('7. MD export: filename is legacy-tale.md', mdDownload.suggestedFilename() === 'legacy-tale.md', mdDownload.suggestedFilename())
+  const mdPath = await mdDownload.path()
+  const mdExported = fs.readFileSync(mdPath, 'utf8')
+  check(
+    '7. MD export: H1 title, H2 chapter headings, bodies preserved',
+    mdExported.startsWith('# Legacy Tale\n\n') &&
+      mdExported.includes('\n\n## Prologue\n\n') &&
+      mdExported.includes('\n\n## Opening\n\nPart One text.'),
+    JSON.stringify(mdExported.slice(0, 160)),
   )
 
   check('No uncaught pageerrors', pageErrors.length === 0, pageErrors.join('; '))

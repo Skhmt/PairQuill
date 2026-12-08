@@ -11,6 +11,7 @@ let {
   onNew,
   onImportFile,
   onExport,
+  onExportMd,
   onDelete,
 }: {
   open: boolean
@@ -21,6 +22,7 @@ let {
   onNew: () => void
   onImportFile: (file: File) => void
   onExport: (doc: StoryDoc) => void
+  onExportMd: (doc: StoryDoc) => void
   onDelete: (id: string) => void
 } = $props()
 
@@ -169,6 +171,13 @@ function onCancel(e: Event) {
                 onclick={() => onExport(doc)}
               >
                 <i class="fa-solid fa-file-export"></i>
+              </button>
+              <button
+                class="btn btn-ghost btn-xs shrink-0 opacity-0 transition-opacity group-hover:opacity-100 max-md:opacity-100 max-sm:h-8 max-sm:w-8"
+                title="Export as .md"
+                onclick={() => onExportMd(doc)}
+              >
+                <i class="fa-brands fa-markdown"></i>
               </button>
               <button
                 class="btn btn-ghost btn-xs shrink-0 text-error opacity-0 transition-opacity hover:bg-error/10 group-hover:opacity-100 max-md:opacity-100 max-sm:h-8 max-sm:w-8"

@@ -36,6 +36,7 @@ import {
   chapterDisplayTitle,
   deleteChapter,
   enableChapters,
+  exportStoryMarkdown,
   exportStoryText,
   isChaptered,
   normalizeDoc,
@@ -675,6 +676,10 @@ function exportDoc(doc: StoryDoc) {
   downloadFile(`${slugify(doc.title)}.txt`, exportStoryText(doc), 'text/plain')
 }
 
+function exportDocMarkdown(doc: StoryDoc) {
+  downloadFile(`${slugify(doc.title)}.md`, exportStoryMarkdown(doc), 'text/markdown')
+}
+
 /** Save the whole workspace (stories + world data, server profiles, history) to a portable .json. */
 function exportProject() {
   const data = buildProjectFile(
@@ -1162,6 +1167,7 @@ $effect(() => {
     onSaveAll={exportProject}
     onSaveCurrent={saveCurrentStory}
     onExportTxt={() => activeDoc && exportDoc(activeDoc)}
+    onExportMd={() => activeDoc && exportDocMarkdown(activeDoc)}
     onOpenStories={() => (storiesOpen = true)}
     onOpenWorld={() => (worldOpen = true)}
     onOpenHistory={() => (historyOpen = true)}
@@ -1315,6 +1321,7 @@ $effect(() => {
     }}
     onImportFile={(f) => void importFile(f)}
     onExport={exportDoc}
+    onExportMd={exportDocMarkdown}
     onDelete={(id) => {
       const d = docs.find((x) => x.id === id)
       if (d) deleteDoc(d)

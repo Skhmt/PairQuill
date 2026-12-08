@@ -24,6 +24,7 @@
     onSaveAll,
     onSaveCurrent,
     onExportTxt,
+    onExportMd,
     onOpenStories,
     onOpenWorld,
     onOpenHistory,
@@ -70,6 +71,8 @@
     onSaveCurrent: () => void;
     /** Export the current story's text as .txt. */
     onExportTxt: () => void;
+    /** Export the current story as Markdown (.md): title as H1, chapter titles as H2. */
+    onExportMd: () => void;
     onOpenStories: () => void;
     onOpenWorld: () => void;
     /** Open the revision-history panel (menu dropdown — not always visible). */
@@ -518,6 +521,18 @@
         >
           <i class="fa-solid fa-file-export w-4 text-center"></i>
           <span>Export current story (.txt)</span>
+        </button>
+        <button
+          role="menuitem"
+          class={ITEM}
+          disabled={!hasDoc}
+          onclick={() => {
+            menuOpen = false;
+            onExportMd();
+          }}
+        >
+          <i class="fa-brands fa-markdown w-4 text-center"></i>
+          <span>Export current story (.md)</span>
         </button>
 
         <div class="my-1 border-t border-base-300"></div>
