@@ -13,14 +13,30 @@ A local-first AI co-writing studio for interactive fiction. PairQuill writes *wi
 
 ## Getting started
 
+### Using the hosted version (recommended)
+
+Visit [pairquill.pages.dev](https://pairquill.pages.dev). This is just hosting the static .html and acts exactly like the local version - no data retention, no server calls, and direct communication between the cached page on your system and whatever LLM provider you give it. This is always the most recent version.
+
+It also available as a [Progressive Web App](https://web.dev/explore/progressive-web-apps).
+
+## Downloading the .html from pages.dev
+
+Visit [pairquill.pages.dev](https://pairquill.pages.dev). Do a file -> save or `ctrl`/`cmd`+`s` to save the `.html` file. That's it. 
+
+### Downloading the .html from GitHub
+
+Go to the [releases](https://github.com/Skhmt/PairQuill/releases) page and find the latest release. This might not be the most recent release, but it will have a single `.html` file available.
+
+### Building yourself
+
 Requires Node.js 20.19 or newer.
 
 ```bash
 npm install
-npm run dev
+npm run build
 ```
 
-Open the URL printed in the terminal. To use the app without a dev server, `npm run build` produces a single self-contained `dist/index.html` you can open directly from disk.
+This produces a single self-contained `dist/index.html` you can open directly from disk.
 
 ## Keyboard shortcuts
 
