@@ -8,6 +8,8 @@ let {
   maxContext,
   exceedsModel,
   genStats,
+  lastTokPerSec = 0,
+  lastTokPerSecExact = false,
   profiles,
   activeProfile,
   models,
@@ -23,6 +25,10 @@ let {
   maxContext: number
   exceedsModel: boolean
   genStats: GenStats
+  /** Speed from the most recent run; shown while idle, cleared on model/server change. */
+  lastTokPerSec?: number
+  /** True when lastTokPerSec is based on provider usage rather than a local estimate. */
+  lastTokPerSecExact?: boolean
   profiles: ServerProfile[]
   activeProfile: ServerProfile | null
   models: ModelInfo[]
@@ -84,7 +90,12 @@ function modelOptionLabel(m: ModelInfo): string {
       <span class="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-primary">
         <i class="fa-solid fa-spinner fa-spin"></i>
         in&nbsp;{genStats.promptTokens || '…'} · out&nbsp;{genStats.completionTokens}&nbsp;tokens
+        {#if genStats.tokPerSec}
+          <span class="tabular-nums opacity-80" title={genStats.tokPerSecExact ? 'Generation speed' : 'Approximate generation speed (token counts estimated locally)'}>{genStats.tokPerSecExact ? '' : '~'}{genStats.tokPerSec.toFixed(1)} tok/s</span>
+        {/if}
       </span>
+    {:else if lastTokPerSec}
+      <span class="shrink-0 whitespace-nowrap tabular-nums opacity-60" title={lastTokPerSecExact ? 'Last generation speed' : 'Approximate last generation speed (token counts estimated locally)'}>{lastTokPerSecExact ? '' : '~'}{lastTokPerSec.toFixed(1)} tok/s</span>
     {/if}
 
     <select

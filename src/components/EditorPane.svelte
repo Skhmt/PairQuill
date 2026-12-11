@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { ContentRating, EditorCommand, GenStats, GenerationRecord, OpKind, SamplingParams, ServerProfile, StoryDoc } from '../lib/types'
 import { uid, wordCount } from '../lib/format'
-import { estimateTokens } from '../lib/tokens'
+import { createSpeedMeter, estimateTokens } from '../lib/tokens'
 import { chatStream } from '../lib/llm'
 import { OP_LABELS, buildChapterContext, buildContinueRequest, buildInstructRequest, buildOpRequest, effectiveMaxTokens, toMessages } from '../lib/prompts'
 import type { BuiltRequest } from '../lib/prompts'
@@ -551,8 +551,9 @@ async function runOp(op: OpKind, customInstruction?: string) {
   let full = ''
   let lastFlush = 0
   let undoPushed = false
+  const meter = createSpeedMeter()
   const estPrompt = estimateTokens(req.systemPrompt + '\n' + req.userMessage)
-  onGenStats({ active: true, promptTokens: estPrompt, completionTokens: 0, label })
+  onGenStats({ active: true, promptTokens: estPrompt, completionTokens: 0, label, tokPerSec: 0 })
 
   const controller = new AbortController()
   abortRef = controller
@@ -588,6 +589,7 @@ async function runOp(op: OpKind, customInstruction?: string) {
       {
         onToken: (t) => {
           full += t
+          meter.push(t)
           const now = performance.now()
           if (now - lastFlush > 60 || t.length > 200) {
             // batched flush keeps UI updates efficient while feeling live
@@ -598,10 +600,12 @@ async function runOp(op: OpKind, customInstruction?: string) {
             lastFlush = now
             commitText(before + full + after, opChapter)
             shownLen = full.length
+            onGenStats({ active: true, promptTokens: estPrompt, completionTokens: 0, label, tokPerSec: meter.rate(), tokPerSecExact: meter.exact() })
           }
         },
         onUsage: (u) => {
-          onGenStats({ active: true, promptTokens: u.prompt_tokens ?? estPrompt, completionTokens: u.completion_tokens ?? full.length, label })
+          if (u.completion_tokens) meter.setUsage(u.completion_tokens)
+          onGenStats({ active: true, promptTokens: u.prompt_tokens ?? estPrompt, completionTokens: u.completion_tokens ?? full.length, label, tokPerSec: meter.rate(), tokPerSecExact: meter.exact() })
         },
       },
     )

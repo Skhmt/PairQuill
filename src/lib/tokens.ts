@@ -70,6 +70,56 @@ export function computeBudget(opts: {
   }
 }
 
+/**
+ * Live generation speed meter (tokens/second). Time is measured from the first
+ * streamed token, so prompt-processing latency is excluded; the rate stays 0
+ * until enough time has elapsed to be meaningful. Provider-reported usage can
+ * override the local token estimate for accuracy.
+ */
+export interface SpeedMeter {
+  /** Record a streamed text delta; returns the current rate. */
+  push(text: string): number
+  /** Override the accumulated token count with a provider-reported total. */
+  setUsage(completionTokens: number): void
+  /** Current rate in tokens/second (0 before generation becomes measurable). */
+  rate(): number
+  /** True once provider-reported usage has replaced the local token estimate. */
+  exact(): boolean
+}
+
+/** Don't report a rate until at least this much time has elapsed since the first token. */
+const RATE_MIN_ELAPSED_MS = 250
+
+export function createSpeedMeter(): SpeedMeter {
+  let start = 0
+  let tokens = 0
+  let rate = 0
+  let exact = false
+  return {
+    push(text: string): number {
+      const now = performance.now()
+      if (!start) start = now
+      tokens += estimateTokens(text)
+      const elapsed = now - start
+      if (elapsed >= RATE_MIN_ELAPSED_MS) rate = tokens / (elapsed / 1000)
+      return rate
+    },
+    setUsage(completionTokens: number): void {
+      if (completionTokens <= 0 || !start) return
+      tokens = completionTokens
+      exact = true
+      const elapsed = performance.now() - start
+      if (elapsed >= RATE_MIN_ELAPSED_MS) rate = completionTokens / (elapsed / 1000)
+    },
+    rate(): number {
+      return rate
+    },
+    exact(): boolean {
+      return exact
+    },
+  }
+}
+
 /** The tail of the story that fits in the budget (from the end). */
 export function storyTail(content: string, maxChars: number): string {
   if (content.length <= maxChars) return content

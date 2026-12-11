@@ -45,7 +45,7 @@ import {
   reorderChapter,
   storyText,
 } from './lib/chapters'
-import { computeBudget, estimateTokens } from './lib/tokens'
+import { computeBudget, createSpeedMeter, estimateTokens } from './lib/tokens'
 import TopBar from './components/TopBar.svelte'
 import ChapterOutline from './components/ChapterOutline.svelte'
 import EditorPane from './components/EditorPane.svelte'
@@ -88,6 +88,17 @@ let aboutOpen = $state(false)
 let serversOpen = $state(false)
 let historyOpen = $state(false)
 let genStats = $state<GenStats>({ active: false, promptTokens: 0, completionTokens: 0 })
+/** Last measured generation speed; persists between runs, cleared only on model/server change. */
+let lastTokPerSec = $state(0)
+/** Whether the persisted speed came from provider usage rather than a local estimate. */
+let lastTokPerSecExact = $state(false)
+// Keep the persisted readout in sync with every run's reports (editor ops and summarize alike).
+$effect(() => {
+  if (genStats.tokPerSec) {
+    lastTokPerSec = genStats.tokPerSec
+    lastTokPerSecExact = !!genStats.tokPerSecExact
+  }
+})
 /** Live selection state from the editor (top bar hint + op button states). */
 let selection = $state<{ has: boolean; words: number }>({ has: false, words: 0 })
 /** True once the active doc has a generation Retry can re-send. */
@@ -664,6 +675,7 @@ function importProjectText(text: string, sourceName: string) {
   if (activeProfile && profiles.some((x) => x.id === activeProfile)) {
     settings.activeProfileId = activeProfile
     models = []
+    lastTokPerSec = 0
     void refreshModels()
   }
   const n = data.docs.length
@@ -777,11 +789,13 @@ async function refreshModels(): Promise<RefreshResult> {
 function selectProfile(id: string) {
   settings.activeProfileId = id
   models = []
+  lastTokPerSec = 0
   void refreshModels()
 }
 
 function selectModel(id: string) {
   if (activeProfile) activeProfile.modelId = id
+  lastTokPerSec = 0
 }
 
 function addProfile() {
@@ -797,6 +811,7 @@ function addProfile() {
   profiles.push(p)
   settings.activeProfileId = p.id
   models = []
+  lastTokPerSec = 0
 }
 
 function deleteProfile(p: ServerProfile) {
@@ -805,6 +820,7 @@ function deleteProfile(p: ServerProfile) {
     if (settings.activeProfileId === p.id) {
       settings.activeProfileId = profiles[0]?.id ?? null
       models = []
+      lastTokPerSec = 0
     }
   }, 'Delete')
 }
@@ -931,8 +947,10 @@ async function runSummarize(doc: StoryDoc, chapterId: string) {
   const effParams = { ...activeProfile.params, maxTokens: 256 }
   const controller = new AbortController()
   summaryAbort = controller
-  genStats = { active: true, promptTokens: estPrompt, completionTokens: 0, label: 'Summarizing' }
+  genStats = { active: true, promptTokens: estPrompt, completionTokens: 0, label: 'Summarizing', tokPerSec: 0 }
   let full = ''
+  const meter = createSpeedMeter()
+  let lastRateFlush = 0
   try {
     const result = await chatStream(
       activeProfile.baseUrl,
@@ -944,13 +962,29 @@ async function runSummarize(doc: StoryDoc, chapterId: string) {
       {
         onToken: (t) => {
           full += t
+          meter.push(t)
+          const now = performance.now()
+          if (now - lastRateFlush > 200) {
+            lastRateFlush = now
+            genStats = {
+              active: true,
+              promptTokens: estPrompt,
+              completionTokens: estimateTokens(full),
+              label: 'Summarizing',
+              tokPerSec: meter.rate(),
+              tokPerSecExact: meter.exact(),
+            }
+          }
         },
         onUsage: (u) => {
+          if (u.completion_tokens) meter.setUsage(u.completion_tokens)
           genStats = {
             active: true,
             promptTokens: u.prompt_tokens ?? estPrompt,
             completionTokens: u.completion_tokens ?? estimateTokens(full),
             label: 'Summarizing',
+            tokPerSec: meter.rate(),
+            tokPerSecExact: meter.exact(),
           }
         },
       },
@@ -1280,6 +1314,8 @@ $effect(() => {
     maxContext={maxContext}
     exceedsModel={contextExceedsModel}
     genStats={genStats}
+    lastTokPerSec={lastTokPerSec}
+    lastTokPerSecExact={lastTokPerSecExact}
     profiles={profiles}
     activeProfile={activeProfile}
     models={models}
@@ -1300,6 +1336,7 @@ $effect(() => {
     models={models}
     onSelect={(id) => {
       settings.activeProfileId = id
+      lastTokPerSec = 0
       void refreshModels()
     }}
     onAdd={addProfile}

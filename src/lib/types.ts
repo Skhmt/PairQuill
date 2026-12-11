@@ -143,6 +143,10 @@ export interface GenStats {
   completionTokens: number
   /** Label of the running op (e.g. "Expand selection"), shown in the top bar. */
   label?: string
+  /** Live generation speed in tokens/second (0 until measurable; shown in the status bar). */
+  tokPerSec?: number
+  /** True when tokPerSec is based on provider-reported usage instead of a local estimate. */
+  tokPerSecExact?: boolean
 }
 
 /** Per-section token estimates shown in the Context tab (see tokens.ts computeBudget). */
