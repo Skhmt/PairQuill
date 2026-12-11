@@ -16,6 +16,15 @@ export const OP_LABELS: Record<OpKind, string> = {
   retry: 'Retry',
 }
 
+/**
+ * Directive keeping the injected side-channel data out of the model's output: models
+ * sometimes echo world/character/tone notes verbatim into their reply. When notes are
+ * actually injected, renderSystemPrompt appends this prohibition to the end of the
+ * system prompt (the tail position carries the most weight).
+ */
+const NOTES_DIRECTIVE =
+  'The world notes, character descriptions, and tone notes above are background reference only. Apply them silently in your prose — never quote, copy, or repeat them, their headings, or their contents verbatim in your output.'
+
 const DEFAULT_SYSTEM_TEMPLATE = `You are a skilled co-writer collaborating on a story with the author. Follow the author's instructions precisely and match the established voice, tense, and style. Return only the requested text — no commentary, no preamble, no markdown fences.
 
 World notes:
@@ -117,6 +126,13 @@ export function renderSystemPrompt(
     .replaceAll('{chapters}', summaryBlock || '(none)')
   if (!tpl.includes('{rating}')) out += `\n\n${ratingSection(rating)}`
   if (summaryBlock && !tpl.includes('{chapters}')) out += `\n\n${summaryBlock}`
+  // Any template that injects notes but lacks the directive gets it appended last,
+  // so every request tells the model never to echo the notes back verbatim. Skipped
+  // when no notes were injected (nothing to reference) or the directive is already in.
+  const notesInjected =
+    tpl.includes('{world_notes}') || tpl.includes('{characters}') || tpl.includes('{tone}')
+  const hasNotes = Boolean(worldText(doc).trim() || characterText(doc).trim() || doc.tone.trim())
+  if (notesInjected && hasNotes && !out.includes(NOTES_DIRECTIVE)) out += `\n\n${NOTES_DIRECTIVE}`
   return out
 }
 
@@ -245,13 +261,18 @@ function buildCursorRequest(
   const guidance = instruction?.trim()
     ? ` Follow this instruction as you continue: ${instruction.trim()}`
     : ''
+  // Reinforce the system directive at the last position before generation, where the
+  // model is most likely to start echoing the reference notes instead of the story.
+  const notesClause = systemPrompt.includes(NOTES_DIRECTIVE)
+    ? ', and never reproduce the world notes, character descriptions, or tone notes verbatim'
+    : ''
 
   const userMessage = `The story so far:
 """
 ${tail.trim() || '(this is the very beginning of the story — start it now)'}
 """
 
-Continue the story from exactly where it left off.${guidance} Write only new text that follows naturally — do not repeat or summarize anything already written. Match the established voice and tense.${lengthHint(cap)} Return ONLY the continuation as plain text.`
+Continue the story from exactly where it left off.${guidance} Write only new text that follows naturally — do not repeat or summarize anything already written${notesClause}. Match the established voice and tense.${lengthHint(cap)} Return ONLY the continuation as plain text.`
 
   return { systemPrompt, userMessage }
 }
