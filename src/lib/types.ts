@@ -128,6 +128,11 @@ export interface AppSettings {
   outlineWidth?: number
   /** App-wide custom system prompt template; empty/absent uses DEFAULT_SYSTEM_TEMPLATE. */
   systemPromptTemplate?: string
+  /**
+   * App-wide post-prompt directive reminding the model not to repeat story notes verbatim.
+   * undefined = built-in default, '' = disabled/omitted, non-empty = custom text.
+   */
+  notesDirective?: string
 }
 
 /** Commands the editor executes (insert text / run an op / open a dialog / stop). */

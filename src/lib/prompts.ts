@@ -22,8 +22,13 @@ export const OP_LABELS: Record<OpKind, string> = {
  * actually injected, renderSystemPrompt appends this prohibition to the end of the
  * system prompt (the tail position carries the most weight).
  */
-const NOTES_DIRECTIVE =
+export const DEFAULT_NOTES_DIRECTIVE =
   'The world notes, character descriptions, and tone notes above are background reference only. Apply them silently in your prose — never quote, copy, or repeat them, their headings, or their contents verbatim in your output.'
+
+function resolveNotesDirective(notesDirective?: string): string {
+  if (notesDirective === undefined) return DEFAULT_NOTES_DIRECTIVE
+  return notesDirective.trim()
+}
 
 export const DEFAULT_SYSTEM_TEMPLATE = `You are a skilled co-writer collaborating on a story with the author. Follow the author's instructions precisely and match the established voice, tense, and style. Return only the requested text — no commentary, no preamble, no markdown fences.
 
@@ -118,12 +123,14 @@ export function renderSystemPrompt(
   rating: ContentRating,
   chapterCtx?: ChapterContext,
   systemPromptTemplate?: string,
+  notesDirective?: string,
 ): string {
   const tpl =
     systemPromptTemplate?.trim() ||
     profile?.systemPromptTemplate.trim() ||
     DEFAULT_SYSTEM_TEMPLATE
   const summaryBlock = chapterCtx ? chapterSummarySection(chapterCtx) : ''
+  const directive = resolveNotesDirective(notesDirective)
   let out = tpl
     .replaceAll('{world_notes}', sectionOrNone(worldText(doc)))
     .replaceAll('{characters}', sectionOrNone(characterText(doc)))
@@ -134,11 +141,12 @@ export function renderSystemPrompt(
   if (summaryBlock && !tpl.includes('{chapters}')) out += `\n\n${summaryBlock}`
   // Any template that injects notes but lacks the directive gets it appended last,
   // so every request tells the model never to echo the notes back verbatim. Skipped
-  // when no notes were injected (nothing to reference) or the directive is already in.
+  // when no notes were injected (nothing to reference), the directive is cleared,
+  // or the directive is already in.
   const notesInjected =
     tpl.includes('{world_notes}') || tpl.includes('{characters}') || tpl.includes('{tone}')
   const hasNotes = Boolean(worldText(doc).trim() || characterText(doc).trim() || doc.tone.trim())
-  if (notesInjected && hasNotes && !out.includes(NOTES_DIRECTIVE)) out += `\n\n${NOTES_DIRECTIVE}`
+  if (directive && notesInjected && hasNotes && !out.includes(directive)) out += `\n\n${directive}`
   return out
 }
 
@@ -203,8 +211,9 @@ export function buildOpRequest(
   customInstruction?: string,
   chapterCtx?: ChapterContext,
   systemPromptTemplate?: string,
+  notesDirective?: string,
 ): BuiltRequest {
-  const systemPrompt = renderSystemPrompt(profile, doc, rating, chapterCtx, systemPromptTemplate)
+  const systemPrompt = renderSystemPrompt(profile, doc, rating, chapterCtx, systemPromptTemplate, notesDirective)
   const text = targetText(doc)
   const before = text.slice(Math.max(0, selStart - CONTEXT_CHARS), selStart)
   const instruction =
@@ -243,11 +252,13 @@ function buildCursorRequest(
   maxTokens?: number,
   chapterCtx?: ChapterContext,
   systemPromptTemplate?: string,
+  notesDirective?: string,
 ): BuiltRequest {
-  const baseSystemPrompt = renderSystemPrompt(profile, doc, rating, undefined, systemPromptTemplate)
+  const directive = resolveNotesDirective(notesDirective)
+  const baseSystemPrompt = renderSystemPrompt(profile, doc, rating, undefined, systemPromptTemplate, notesDirective)
   const summaryText = chapterCtx ? chapterSummarySection(chapterCtx) : ''
   const systemPrompt = chapterCtx
-    ? renderSystemPrompt(profile, doc, rating, chapterCtx, systemPromptTemplate)
+    ? renderSystemPrompt(profile, doc, rating, chapterCtx, systemPromptTemplate, notesDirective)
     : baseSystemPrompt
   // The hard cap that will actually be sent as max_tokens (slider ∩ profile limit).
   // When neither is set the server decides, so no length hint is added.
@@ -271,11 +282,13 @@ function buildCursorRequest(
   const guidance = instruction?.trim()
     ? ` Follow this instruction as you continue: ${instruction.trim()}`
     : ''
-  // Reinforce the system directive at the last position before generation, where the
-  // model is most likely to start echoing the reference notes instead of the story.
-  const notesClause = systemPrompt.includes(NOTES_DIRECTIVE)
-    ? ', and never reproduce the world notes, character descriptions, or tone notes verbatim'
-    : ''
+  // Reinforce the default system directive at the last position before generation, where
+  // the model is most likely to start echoing the reference notes instead of the story.
+  // Skipped when the directive was customized or cleared so we never contradict it.
+  const notesClause =
+    directive === DEFAULT_NOTES_DIRECTIVE && systemPrompt.includes(DEFAULT_NOTES_DIRECTIVE)
+      ? ', and never reproduce the world notes, character descriptions, or tone notes verbatim'
+      : ''
 
   const userMessage = `The story so far:
 """
@@ -297,8 +310,9 @@ export function buildContinueRequest(
   maxTokens?: number,
   chapterCtx?: ChapterContext,
   systemPromptTemplate?: string,
+  notesDirective?: string,
 ): BuiltRequest {
-  return buildCursorRequest(profile, doc, cursorPos, maxContext, rating, undefined, maxTokens, chapterCtx, systemPromptTemplate)
+  return buildCursorRequest(profile, doc, cursorPos, maxContext, rating, undefined, maxTokens, chapterCtx, systemPromptTemplate, notesDirective)
 }
 
 /** Build messages for "instruct": continue from the cursor with custom guidance. */
@@ -312,8 +326,9 @@ export function buildInstructRequest(
   maxTokens?: number,
   chapterCtx?: ChapterContext,
   systemPromptTemplate?: string,
+  notesDirective?: string,
 ): BuiltRequest {
-  return buildCursorRequest(profile, doc, cursorPos, maxContext, rating, instruction, maxTokens, chapterCtx, systemPromptTemplate)
+  return buildCursorRequest(profile, doc, cursorPos, maxContext, rating, instruction, maxTokens, chapterCtx, systemPromptTemplate, notesDirective)
 }
 
 /** Build messages for summarizing a single chapter (§7.2). */
@@ -324,8 +339,9 @@ export function buildSummaryRequest(
   maxContext: number,
   rating: ContentRating,
   systemPromptTemplate?: string,
+  notesDirective?: string,
 ): BuiltRequest {
-  const baseSystem = renderSystemPrompt(profile, doc, rating, undefined, systemPromptTemplate)
+  const baseSystem = renderSystemPrompt(profile, doc, rating, undefined, systemPromptTemplate, notesDirective)
   const systemPrompt = `${baseSystem}\n\nSummarize the following chapter in 3–5 sentences for an AI co-writer who will continue the story later. Cover: what happens, key character states/decisions, and any open threads or foreshadowing. Return only the summary.`
   const budget = computeBudget({
     maxContext,

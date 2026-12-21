@@ -78,6 +78,7 @@ let settings = $state<AppSettings>({
   outlineOpen: true,
   outlineWidth: 256,
   systemPromptTemplate: '',
+  notesDirective: undefined,
 })
 
 // ---------- session state ----------
@@ -196,7 +197,7 @@ const budget = $derived.by((): BudgetBreakdown | null => {
   const summaryText = chapterCtx ? chapterSummarySection(chapterCtx) : ''
   const b = computeBudget({
     maxContext,
-    systemPrompt: renderSystemPrompt(p, d, rating, undefined, settings.systemPromptTemplate),
+    systemPrompt: renderSystemPrompt(p, d, rating, undefined, settings.systemPromptTemplate, settings.notesDirective),
     worldText: worldText(d),
     characterText: characterText(d),
     toneText: d.tone,
@@ -945,7 +946,7 @@ function handleDismissStaleSummary(id: string) {
 async function runSummarize(doc: StoryDoc, chapterId: string) {
   const ch = doc.chapters?.find((c) => c.id === chapterId)
   if (!ch || !activeProfile || !activeProfile.modelId) return
-  const req = buildSummaryRequest(activeProfile, doc, ch, maxContext, rating, settings.systemPromptTemplate)
+  const req = buildSummaryRequest(activeProfile, doc, ch, maxContext, rating, settings.systemPromptTemplate, settings.notesDirective)
   const estPrompt = estimateTokens(req.systemPrompt + '\n' + req.userMessage)
   const effParams = { ...activeProfile.params, maxTokens: 256 }
   const controller = new AbortController()
@@ -1280,6 +1281,7 @@ $effect(() => {
             maxReplyTokens={replyCap}
             rating={rating}
             systemPromptTemplate={settings.systemPromptTemplate ?? ''}
+            notesDirective={settings.notesDirective}
             fontSize={settings.fontSize}
             measure={settings.measure}
             fontFamily={settings.fontFamily}
@@ -1390,11 +1392,14 @@ $effect(() => {
     open={systemPromptOpen}
     onClose={() => (systemPromptOpen = false)}
     template={settings.systemPromptTemplate ?? ''}
+    notesDirective={settings.notesDirective}
     doc={activeDoc}
     profile={activeProfile}
     rating={rating}
-    onSave={(tpl) => {
+    onConfirm={askConfirm}
+    onSave={(tpl, directive) => {
       settings.systemPromptTemplate = tpl
+      settings.notesDirective = directive
       systemPromptOpen = false
     }}
   />

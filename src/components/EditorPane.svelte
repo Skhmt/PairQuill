@@ -18,6 +18,7 @@ let {
   maxReplyTokens,
   rating,
   systemPromptTemplate = '',
+  notesDirective = undefined,
   fontSize,
   measure,
   fontFamily,
@@ -42,6 +43,8 @@ let {
   rating: ContentRating
   /** App-wide custom system prompt template ('' = built-in default). */
   systemPromptTemplate?: string
+  /** App-wide post-prompt notes directive (undefined = default, '' = disabled). */
+  notesDirective?: string
   fontSize: 'sm' | 'md' | 'lg'
   measure: 'narrow' | 'normal' | 'wide'
   fontFamily: 'serif' | 'sans' | 'mono'
@@ -512,8 +515,8 @@ async function runOp(op: OpKind, customInstruction?: string) {
       const promptPos = docOffset + anchor
       req =
         prev.op === 'instruct'
-          ? buildInstructRequest(profile, doc, promptPos, maxContext, prev.instruction, rating, effParams.maxTokens, chapterCtx, systemPromptTemplate)
-          : buildContinueRequest(profile, doc, promptPos, maxContext, rating, effParams.maxTokens, chapterCtx, systemPromptTemplate)
+          ? buildInstructRequest(profile, doc, promptPos, maxContext, prev.instruction, rating, effParams.maxTokens, chapterCtx, systemPromptTemplate, notesDirective)
+          : buildContinueRequest(profile, doc, promptPos, maxContext, rating, effParams.maxTokens, chapterCtx, systemPromptTemplate, notesDirective)
     } else {
       onError('The last generated text was edited. Select a passage to retry that operation.')
       return
@@ -525,8 +528,8 @@ async function runOp(op: OpKind, customInstruction?: string) {
     const promptPos = docOffset + anchor
     req =
       op === 'instruct'
-        ? buildInstructRequest(profile, doc, promptPos, maxContext, customInstruction ?? '', rating, effParams.maxTokens, chapterCtx, systemPromptTemplate)
-        : buildContinueRequest(profile, doc, promptPos, maxContext, rating, effParams.maxTokens, chapterCtx, systemPromptTemplate)
+        ? buildInstructRequest(profile, doc, promptPos, maxContext, customInstruction ?? '', rating, effParams.maxTokens, chapterCtx, systemPromptTemplate, notesDirective)
+        : buildContinueRequest(profile, doc, promptPos, maxContext, rating, effParams.maxTokens, chapterCtx, systemPromptTemplate, notesDirective)
   } else {
     if (!selRange || selRange.end - selRange.start < 1) {
       onError('Select some text first, then try again.')
@@ -535,7 +538,7 @@ async function runOp(op: OpKind, customInstruction?: string) {
     anchor = selRange.start
     selEnd = selRange.end
     selection = currentText.slice(anchor, selEnd)
-    req = buildOpRequest(profile, doc, op, selection, docOffset + anchor, rating, customInstruction, chapterCtx, systemPromptTemplate)
+    req = buildOpRequest(profile, doc, op, selection, docOffset + anchor, rating, customInstruction, chapterCtx, systemPromptTemplate, notesDirective)
   }
 
   const originalContent = currentText
