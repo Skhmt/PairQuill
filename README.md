@@ -19,10 +19,6 @@ Visit [pairquill.pages.dev](https://pairquill.pages.dev). This is just hosting t
 
 It also available as a [Progressive Web App](https://web.dev/explore/progressive-web-apps).
 
-## Downloading the .html from pages.dev
-
-Visit [pairquill.pages.dev](https://pairquill.pages.dev). Do a file -> save or `ctrl`/`cmd`+`s` to save the `.html` file. That's it. 
-
 ### Downloading the .html from GitHub
 
 Go to the [releases](https://github.com/Skhmt/PairQuill/releases) page and find the latest release. This might not be the most recent release, but it will have a single `.html` file available.
