@@ -126,6 +126,8 @@ export interface AppSettings {
   outlineOpen?: boolean
   /** Width of the chapter outline sidebar in pixels (persisted, default 256). */
   outlineWidth?: number
+  /** App-wide custom system prompt template; empty/absent uses DEFAULT_SYSTEM_TEMPLATE. */
+  systemPromptTemplate?: string
 }
 
 /** Commands the editor executes (insert text / run an op / open a dialog / stop). */

@@ -28,6 +28,7 @@
     onOpenStories,
     onOpenWorld,
     onOpenHistory,
+    onOpenSystemPrompt,
     onSetFontSize,
     onSetMeasure,
     onSetFont,
@@ -77,6 +78,8 @@
     onOpenWorld: () => void;
     /** Open the revision-history panel (menu dropdown — not always visible). */
     onOpenHistory: () => void;
+    /** Open the app-wide system prompt editor. */
+    onOpenSystemPrompt: () => void;
     onSetFontSize: (s: "sm" | "md" | "lg") => void;
     onSetMeasure: (m: "narrow" | "normal" | "wide") => void;
     onSetFont: (f: "serif" | "sans" | "mono") => void;
@@ -466,6 +469,17 @@
             {/each}
           </select>
         </div>
+        <button
+          role="menuitem"
+          class={ITEM}
+          onclick={() => {
+            menuOpen = false;
+            onOpenSystemPrompt();
+          }}
+        >
+          <i class="fa-solid fa-scroll w-4 text-center"></i>
+          <span>System prompt</span>
+        </button>
 
         <div class="my-1 border-t border-base-300"></div>
 

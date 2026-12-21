@@ -57,6 +57,7 @@ import WorldModal from './components/WorldModal.svelte'
 import ContextModal from './components/ContextModal.svelte'
 import AboutModal from './components/AboutModal.svelte'
 import HistoryModal from './components/HistoryModal.svelte'
+import SystemPromptModal from './components/SystemPromptModal.svelte'
 import { deleteDocRevisions, recordRevision, revisionScope } from './lib/revisions'
 
 // ---------- persisted state (loaded from / saved to IndexedDB) ----------
@@ -76,6 +77,7 @@ let settings = $state<AppSettings>({
   rating: 0,
   outlineOpen: true,
   outlineWidth: 256,
+  systemPromptTemplate: '',
 })
 
 // ---------- session state ----------
@@ -87,6 +89,7 @@ let shortcutsOpen = $state(false)
 let aboutOpen = $state(false)
 let serversOpen = $state(false)
 let historyOpen = $state(false)
+let systemPromptOpen = $state(false)
 let genStats = $state<GenStats>({ active: false, promptTokens: 0, completionTokens: 0 })
 /** Last measured generation speed; persists between runs, cleared only on model/server change. */
 let lastTokPerSec = $state(0)
@@ -193,7 +196,7 @@ const budget = $derived.by((): BudgetBreakdown | null => {
   const summaryText = chapterCtx ? chapterSummarySection(chapterCtx) : ''
   const b = computeBudget({
     maxContext,
-    systemPrompt: renderSystemPrompt(p, d, rating),
+    systemPrompt: renderSystemPrompt(p, d, rating, undefined, settings.systemPromptTemplate),
     worldText: worldText(d),
     characterText: characterText(d),
     toneText: d.tone,
@@ -942,7 +945,7 @@ function handleDismissStaleSummary(id: string) {
 async function runSummarize(doc: StoryDoc, chapterId: string) {
   const ch = doc.chapters?.find((c) => c.id === chapterId)
   if (!ch || !activeProfile || !activeProfile.modelId) return
-  const req = buildSummaryRequest(activeProfile, doc, ch, maxContext, rating)
+  const req = buildSummaryRequest(activeProfile, doc, ch, maxContext, rating, settings.systemPromptTemplate)
   const estPrompt = estimateTokens(req.systemPrompt + '\n' + req.userMessage)
   const effParams = { ...activeProfile.params, maxTokens: 256 }
   const controller = new AbortController()
@@ -1205,6 +1208,7 @@ $effect(() => {
     onOpenStories={() => (storiesOpen = true)}
     onOpenWorld={() => (worldOpen = true)}
     onOpenHistory={() => (historyOpen = true)}
+    onOpenSystemPrompt={() => (systemPromptOpen = true)}
     onSetFontSize={(s) => (settings.fontSize = s)}
     onSetMeasure={(m) => (settings.measure = m)}
     onSetFont={(f) => (settings.fontFamily = f)}
@@ -1275,6 +1279,7 @@ $effect(() => {
             maxContext={maxContext}
             maxReplyTokens={replyCap}
             rating={rating}
+            systemPromptTemplate={settings.systemPromptTemplate ?? ''}
             fontSize={settings.fontSize}
             measure={settings.measure}
             fontFamily={settings.fontFamily}
@@ -1380,6 +1385,18 @@ $effect(() => {
     onClose={() => (historyOpen = false)}
     scope={historyScope}
     onRestore={restoreRevision}
+  />
+  <SystemPromptModal
+    open={systemPromptOpen}
+    onClose={() => (systemPromptOpen = false)}
+    template={settings.systemPromptTemplate ?? ''}
+    doc={activeDoc}
+    profile={activeProfile}
+    rating={rating}
+    onSave={(tpl) => {
+      settings.systemPromptTemplate = tpl
+      systemPromptOpen = false
+    }}
   />
 
   <!-- Styled confirmation dialog — replaces the unthemed native window.confirm.

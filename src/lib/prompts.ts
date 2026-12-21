@@ -25,7 +25,7 @@ export const OP_LABELS: Record<OpKind, string> = {
 const NOTES_DIRECTIVE =
   'The world notes, character descriptions, and tone notes above are background reference only. Apply them silently in your prose — never quote, copy, or repeat them, their headings, or their contents verbatim in your output.'
 
-const DEFAULT_SYSTEM_TEMPLATE = `You are a skilled co-writer collaborating on a story with the author. Follow the author's instructions precisely and match the established voice, tense, and style. Return only the requested text — no commentary, no preamble, no markdown fences.
+export const DEFAULT_SYSTEM_TEMPLATE = `You are a skilled co-writer collaborating on a story with the author. Follow the author's instructions precisely and match the established voice, tense, and style. Return only the requested text — no commentary, no preamble, no markdown fences.
 
 World notes:
 {world_notes}
@@ -104,19 +104,25 @@ export function chapterSummarySection(ctx: ChapterContext): string {
 }
 
 /**
- * Render the profile's system prompt template with the document's side-channel data.
- * The {rating} placeholder injects the content-rating block; templates without it get
- * the block appended, so every request always carries the selected rating's guidance.
- * When `chapterCtx` is provided and has summaries, the {chapters} placeholder (or append
- * fallback) injects the non-current chapter summaries block.
+ * Render the effective system prompt template with the document's side-channel data.
+ * Uses the app-wide template when provided, falling back to any legacy profile template
+ * and finally DEFAULT_SYSTEM_TEMPLATE. The {rating} placeholder injects the
+ * content-rating block; templates without it get the block appended, so every request
+ * always carries the selected rating's guidance. When `chapterCtx` is provided and has
+ * summaries, the {chapters} placeholder (or append fallback) injects the non-current
+ * chapter summaries block.
  */
 export function renderSystemPrompt(
-  profile: ServerProfile,
+  profile: ServerProfile | null,
   doc: StoryDoc,
   rating: ContentRating,
   chapterCtx?: ChapterContext,
+  systemPromptTemplate?: string,
 ): string {
-  const tpl = profile.systemPromptTemplate.trim() || DEFAULT_SYSTEM_TEMPLATE
+  const tpl =
+    systemPromptTemplate?.trim() ||
+    profile?.systemPromptTemplate.trim() ||
+    DEFAULT_SYSTEM_TEMPLATE
   const summaryBlock = chapterCtx ? chapterSummarySection(chapterCtx) : ''
   let out = tpl
     .replaceAll('{world_notes}', sectionOrNone(worldText(doc)))
@@ -196,8 +202,9 @@ export function buildOpRequest(
   rating: ContentRating,
   customInstruction?: string,
   chapterCtx?: ChapterContext,
+  systemPromptTemplate?: string,
 ): BuiltRequest {
-  const systemPrompt = renderSystemPrompt(profile, doc, rating, chapterCtx)
+  const systemPrompt = renderSystemPrompt(profile, doc, rating, chapterCtx, systemPromptTemplate)
   const text = targetText(doc)
   const before = text.slice(Math.max(0, selStart - CONTEXT_CHARS), selStart)
   const instruction =
@@ -235,10 +242,13 @@ function buildCursorRequest(
   /** Effective reply cap (tokens): reserves context-window room and drives the soft length hint. */
   maxTokens?: number,
   chapterCtx?: ChapterContext,
+  systemPromptTemplate?: string,
 ): BuiltRequest {
-  const baseSystemPrompt = renderSystemPrompt(profile, doc, rating)
+  const baseSystemPrompt = renderSystemPrompt(profile, doc, rating, undefined, systemPromptTemplate)
   const summaryText = chapterCtx ? chapterSummarySection(chapterCtx) : ''
-  const systemPrompt = chapterCtx ? renderSystemPrompt(profile, doc, rating, chapterCtx) : baseSystemPrompt
+  const systemPrompt = chapterCtx
+    ? renderSystemPrompt(profile, doc, rating, chapterCtx, systemPromptTemplate)
+    : baseSystemPrompt
   // The hard cap that will actually be sent as max_tokens (slider ∩ profile limit).
   // When neither is set the server decides, so no length hint is added.
   const cap =
@@ -286,8 +296,9 @@ export function buildContinueRequest(
   rating: ContentRating,
   maxTokens?: number,
   chapterCtx?: ChapterContext,
+  systemPromptTemplate?: string,
 ): BuiltRequest {
-  return buildCursorRequest(profile, doc, cursorPos, maxContext, rating, undefined, maxTokens, chapterCtx)
+  return buildCursorRequest(profile, doc, cursorPos, maxContext, rating, undefined, maxTokens, chapterCtx, systemPromptTemplate)
 }
 
 /** Build messages for "instruct": continue from the cursor with custom guidance. */
@@ -300,8 +311,9 @@ export function buildInstructRequest(
   rating: ContentRating,
   maxTokens?: number,
   chapterCtx?: ChapterContext,
+  systemPromptTemplate?: string,
 ): BuiltRequest {
-  return buildCursorRequest(profile, doc, cursorPos, maxContext, rating, instruction, maxTokens, chapterCtx)
+  return buildCursorRequest(profile, doc, cursorPos, maxContext, rating, instruction, maxTokens, chapterCtx, systemPromptTemplate)
 }
 
 /** Build messages for summarizing a single chapter (§7.2). */
@@ -311,8 +323,9 @@ export function buildSummaryRequest(
   chapter: Chapter,
   maxContext: number,
   rating: ContentRating,
+  systemPromptTemplate?: string,
 ): BuiltRequest {
-  const baseSystem = renderSystemPrompt(profile, doc, rating)
+  const baseSystem = renderSystemPrompt(profile, doc, rating, undefined, systemPromptTemplate)
   const systemPrompt = `${baseSystem}\n\nSummarize the following chapter in 3–5 sentences for an AI co-writer who will continue the story later. Cover: what happens, key character states/decisions, and any open threads or foreshadowing. Return only the summary.`
   const budget = computeBudget({
     maxContext,
